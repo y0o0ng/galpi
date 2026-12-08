@@ -1663,9 +1663,16 @@ confirmed the referent definition, the check seeing only `attributeKey` and `val
 **Extractor.** Qwen 4B LoRA, general_fact only, input = the reviewed contract bundle (training and scoring use the
 same input kind, which removes step 3a-B's window/bundle mismatch). Output
 `{"payload":{"attributeKey","subject":"USER","referent","value"},"evidenceTurnIds"}`; no family field. 5-fold
-cross-validation using the reader data's existing `fold` per anchor; same hyperparameters as the extractor tuning
-(r16, α32, lr 1e-4 cosine, 3 epochs, effective batch 8, seed 20261125) — not tuned on this data. The 5 gold
-DEFERRED anchors the reader passes run on the fold adapter of their own fold.
+cross-validation; same hyperparameters as the extractor tuning (r16, α32, lr 1e-4 cosine, 3 epochs, effective
+batch 8, seed 20261125) — not tuned on this data.
+
+**Amendment before any run (owner, 2026-12-08): folds.** The reader data's `fold` is episode-grouped and puts 50
+of the 67 anchors (one music conversation) in fold 0, so fold 0 would be scored by a model trained on 17. Folds are
+instead built from groups of anchors whose bundles share a turn (35 groups, largest 6), assigned to 5 folds
+deterministically (groups sorted by size then first itemId, each to the currently smallest fold) — about 54 train
+and 13 test per fold. Limit: other parts of the same conversation can be in training, which can make the result
+optimistic. The 5 gold DEFERRED anchors the reader passes run on the adapter of their group's fold. Also reported:
+each fold adapter's fit on its own training anchors, so a silently broken training run shows.
 
 **Self-containment check.** Base Qwen 4B (no tuning) sees only `attributeKey` and `value` — no conversation — and
 answers `SELF_CONTAINED` or `NOT`. `NOT` holds the proposal (not proposed, kept, recoverable from source); no
