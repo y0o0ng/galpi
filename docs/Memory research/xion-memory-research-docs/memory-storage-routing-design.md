@@ -1704,6 +1704,26 @@ read-only, repository only — no private data) reviewed this section and the sc
 - *Limit.* Prompt, training targets and inputs, folds, some gold values and the checker all change against 3a-B, so
   a difference cannot be attributed to the `referent` field alone.
 
+**Step 3a-C — FAIL (owner review, 2026-12-08).** 49 proposals, 16 wrong (32.7%): mechanical 5 (reader passed
+gold DEFERRED 4, key mismatch 1), owner `different` 11 (10 new of 40, 1 inherited of 4). Worse than 3a (12/50) and
+3a-B (at least 12/49). The checker held nothing, so the no-checker rate is the same 16/49.
+- *Checker.* Against the owner's marks on 76 earlier-run values it caught 2 of 10 NOT and wrongly held 1 of 66
+  SELF_CONTAINED; it passed 65 of 67 gold values. The top first token was one of the two labels in all 76, so the
+  base 4B cannot make the judgement; it is not a format failure. Owner's rule for the negatives: the attribute
+  supplies the relation (`preference` = likes); the value must say what it is about; a bare name with no dominant
+  reading is NOT, a name whose usual reading is unambiguous stands.
+- *Values.* Copying the anchor fell from 25/45 (3a-B) to 7/49, so the model does rewrite. The `different` rows are
+  not missing referents but lost fidelity: a qualifier or scope dropped while rewriting (6) and names garbled or
+  invented while rewriting (4). One value states a different anchor that shares the bundle.
+- *Training fit.* Every fold fitted its own training anchors (parse and key 100%, exact value 17–24 of 53–55), so
+  the run itself was not broken.
+- Four rows whose gold gained clarifying words or examples at label review were judged `same` without them. The
+  owner marked only `different`; blank rows and one "not different, awkward wording" were recorded as `same` under
+  the sheet's rule (raw sheet kept privately). The outcome does not depend on that reading.
+- Before the run, a Codex audit (`gpt-6.2-sol`, repository only) of the reader, Durability and Extractor tuning
+  FAILs found no implementation bug that could have produced a false FAIL; fold/adapter pairing, duplicates, data
+  timing and schema validity were then checked directly against the private artifacts.
+
 **Self-containment check.** Base Qwen 4B (no tuning) sees only `attributeKey` and `value` — no conversation — and
 answers `SELF_CONTAINED` or `NOT`. `NOT` holds the proposal (not proposed, kept, recoverable from source); no
 rewrite loop in this step. Its prompt is fixed before scoring and not changed after seeing results.
