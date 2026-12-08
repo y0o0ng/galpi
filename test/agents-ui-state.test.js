@@ -101,8 +101,24 @@ test('Reels resets at 19:00 KST and never completes steps from another daily bat
   assert.equal(cycle(Date.parse('2026-10-11T09:00:00+09:00')).active, 2);
   state.reelsEpisode = { batchId: '2026-10-10', status: 'ready' };
   assert.equal(cycle(Date.parse('2026-10-11T09:00:00+09:00')).active, 3);
-  state.reelsEpisode.batchId = undefined;
+  state.reelsEpisode.batchId = undefined; state.reelsEpisode.status = 'approved'; // 열린 편은 주기와 무관하게 보이므로 닫힌 편으로 확인한다
   assert.equal(cycle(Date.parse('2026-10-11T09:00:00+09:00')).episode, null);
+});
+
+test('Reels는 지난 주기의 열린 편(producing·revising·ready)을 계속 보여주고 닫힌 편은 주기를 따른다', () => {
+  const state = { reels: null, reelsEpisode: { batchId: '2026-10-05', status: 'ready' } };
+  const cycle = helper('reelsCycle', 'function cardsCycle', { state, Date });
+  const later = Date.parse('2026-10-09T09:00:00+09:00');
+  assert.equal(cycle(later).episode, state.reelsEpisode);
+  assert.equal(cycle(later).active, 3);
+  for (const status of ['producing', 'revising']) {
+    state.reelsEpisode.status = status;
+    assert.equal(cycle(later).episode, state.reelsEpisode, status);
+  }
+  for (const status of ['failed', 'approved', 'discarded']) {
+    state.reelsEpisode.status = status;
+    assert.equal(cycle(later).episode, null, status);
+  }
 });
 
 test('카드뉴스도 19시에 이전 후보·제작·게시 상태를 초기화한다',()=>{

@@ -1773,7 +1773,9 @@
   function reelsCycle(now = Date.now()) {
     const id = new Date(now - 10 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const batch = state.reels?.batch?.batchId === id ? state.reels.batch : null;
-    const episode = state.reelsEpisode?.batchId === id ? state.reelsEpisode : null;
+    // 열린 편(만드는 중·수정 중·검토 대기)은 주기가 지나도 보인다.
+    const open = ['producing', 'revising', 'ready'].includes(state.reelsEpisode?.status);
+    const episode = state.reelsEpisode?.batchId === id || open ? state.reelsEpisode : null;
     const active = !episode ? (batch?.status === 'selected' ? 2 : 1) : episode.status === 'discarded' ? 1
       : ['producing', 'revising', 'failed'].includes(episode.status) ? 2 : episode.status === 'ready' ? 3 : episode.status === 'approved' ? 4 : 1;
     return { id, batch, episode, active };

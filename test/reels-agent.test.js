@@ -8,6 +8,7 @@ const Database = require('better-sqlite3');
 
 const { runDatabaseMigrations } = require('../lib/database-migrations');
 const { createReelsStore } = require('../lib/reels/store');
+const { createReelsEpisodes } = require('../lib/reels/episodes');
 const { createReelsWorker, EXPIRE_AFTER_SECONDS } = require('../lib/reels/worker');
 const {
   REELS_PUSH_PAYLOAD_KEYS, buildReelsPushPayload, createReelsPushService,
@@ -249,6 +250,70 @@ test('worker: 19:00 KST 전에는 아무것도 하지 않는다', async () => {
   await worker.tick();
   assert.equal(touched, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reels_runs').get().n, 0);
+  db.close();
+});
+
+// 선택된 후보 하나와 (선택하면) 그 편 행을 만든다. status·attempts는 편 행에 그대로 넣는다.
+function openEpisodeCase(db, store, episode) {
+  store.claimRun('2026-10-01');
+  const cards = [1, 2, 3].map(n => ({
+    title: `t${n}`, url: `https://e.com/${n}`, published_at: '2026-10-01', why: 'w', concept: `c${n}`, bridge: 'b',
+    template: '단계', hook_paradox: 'p', hook_term: 't', hook_subtitle: 's', risk: 'r', everyday_door: 'e',
+  }));
+  store.saveBatch({ day: '2026-10-01', cards, collectedAt: NOW });
+  const id = store.latestBatch().cards[0].id;
+  store.selectCard(id);
+  if (episode) {
+    db.prepare(`INSERT INTO reels_episodes (candidate_id, episode_dir, work_dir, status, attempts, created_at)
+      VALUES (?, 'ep01_x_px', 'w', ?, ?, ?)`).run(id, episode.status, episode.attempts ?? 1, NOW);
+  }
+  return id;
+}
+
+test('store.hasOpenEpisode: 선택됐는데 편이 없거나 만드는 중·검토 대기·재시도 남은 실패면 열린 편이다', () => {
+  const open = [
+    [null, true], [{ status: 'producing' }, true], [{ status: 'ready' }, true],
+    [{ status: 'failed', attempts: 2 }, true],
+    [{ status: 'failed', attempts: 3 }, false], [{ status: 'approved' }, false], [{ status: 'discarded' }, false],
+  ];
+  for (const [episode, expected] of open) {
+    const { db, store } = setup();
+    assert.equal(store.hasOpenEpisode(), false, '후보가 없으면 닫혔다');
+    openEpisodeCase(db, store, episode);
+    assert.equal(store.hasOpenEpisode(), expected, JSON.stringify(episode));
+    db.close();
+  }
+});
+
+test('worker: 열린 편이 있으면 19시 이후에도 탐색하지 않고 runs 행도 없으며, 닫히면 다음 tick에 돈다', async () => {
+  const { db, store } = setup();
+  const id = openEpisodeCase(db, store, { status: 'ready' });
+  db.prepare('DELETE FROM reels_runs').run();
+  let touched = 0;
+  const worker = createReelsWorker({
+    store, bin: '/fake', now: () => NOW + 3600, // 20:00 KST
+    fetchImpl: async () => { touched += 1; return { ok: false }; }, spawn: () => { touched += 1; },
+  });
+  await worker.tick();
+  assert.equal(touched, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reels_runs').get().n, 0);
+  db.prepare("UPDATE reels_episodes SET status = 'approved' WHERE candidate_id = ?").run(id);
+  await worker.tick();
+  assert.ok(touched > 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reels_runs').get().n, 1);
+  db.close();
+});
+
+test('episodes.latestEpisode: id가 더 큰 failed 편이 있어도 ready 편을 먼저 돌려준다', () => {
+  const { db, store } = setup();
+  const first = openEpisodeCase(db, store, { status: 'ready' });
+  const second = store.latestBatch().cards[1].id;
+  db.prepare("UPDATE reels_candidates SET status = 'selected' WHERE id = ?").run(second);
+  db.prepare("INSERT INTO reels_episodes (candidate_id, episode_dir, work_dir, status, attempts, created_at) VALUES (?, 'ep02_x_px', 'w', 'failed', 3, ?)").run(second, NOW);
+  const episodes = createReelsEpisodes(db, { now: () => NOW });
+  assert.equal(episodes.latestEpisode().candidate_id, first);
+  db.prepare("UPDATE reels_episodes SET status = 'approved' WHERE candidate_id = ?").run(first);
+  assert.equal(episodes.latestEpisode().candidate_id, second);
   db.close();
 });
 
