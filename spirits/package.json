@@ -1,0 +1,25 @@
+{
+  "name": "galpi-spirits",
+  "version": "1.0.0",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts",
+    "typecheck": "tsc --noEmit --jsx react-jsx --module esnext --moduleResolution bundler --resolveJsonModule --esModuleInterop --skipLibCheck --target es2022 src/*.tsx src/*.ts"
+  },
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@remotion/cli": "^4.0.549",
+    "@remotion/google-fonts": "^4.0.549",
+    "d3-geo": "^3.1.2",
+    "flubber": "^0.4.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.549"
+  },
+  "devDependencies": {
+    "@types/d3-geo": "^3.1.1",
+    "@types/react": "^19.3.3",
+    "typescript": "^7.0.2"
+  }
+}
