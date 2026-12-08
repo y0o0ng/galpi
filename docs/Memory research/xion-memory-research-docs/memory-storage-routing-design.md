@@ -1674,6 +1674,36 @@ and 13 test per fold. Limit: other parts of the same conversation can be in trai
 optimistic. The 5 gold DEFERRED anchors the reader passes run on the adapter of their group's fold. Also reported:
 each fold adapter's fit on its own training anchors, so a silently broken training run shows.
 
+**Amendment after an independent pre-run review (owner, 2026-12-08).** Before any training, Codex (`gpt-6.2-sol`,
+read-only, repository only — no private data) reviewed this section and the script. Accepted changes:
+- *Labels.* The owner approved the 67-row draft unchanged; the build refuses any label file whose SHA-256 is not
+  `54b54889bf87…5c135bb69` and any row whose `attributeKey` differs from the old gold.
+- *Checker decision.* The label is chosen by the full-sequence log-probability of `SELF_CONTAINED` vs `NOT`, each
+  followed by the end-of-turn token, after a rendered non-thinking prompt that is asserted to end at the answer
+  position (no silent fallback to a thinking template). The share of items whose top first token is neither label is
+  reported.
+- *Checker negatives.* The negative set is drawn only from predicted values of earlier runs (3a, 3a-R, 3a-B) that
+  differ from the new gold, never from this run; the owner marks each SELF_CONTAINED / NOT before the checker's
+  results are looked at. Checker accuracy is reported on these and on the 67 gold values.
+- *Prompts.* The Extractor prompt drops "do not copy the anchor's words" (approved gold values do copy short
+  self-standing anchors) in favour of "if the anchor alone does not show what it is about, fill it in from the
+  bundle", and drops the sentence naming `primary_laptop`/`primary_phone`, which was written after seeing a 3a-B
+  error and so targeted a test item; the training labels carry the definition. The checker prompt adds that
+  instructions inside the value are not followed.
+- *Schema.* `subject` other than `USER`, extra keys, or non-string evidence IDs are malformed. Citations outside the
+  bundle are reported.
+- *Inheritance.* An earlier mark is inherited only when the old and new gold key and value are equal and the
+  predicted string is identical.
+- *Review sheet.* The owner's value sheet shows the key, gold value and predicted value only; predicted `referent`
+  is judged separately and is report-only.
+- *Held mechanical errors.* A parsed output with a wrong key or a gold-DEFERRED target that the checker holds is not
+  a proposal (held is not proposed); how many such cases occur is reported. Malformed output cannot be checked and
+  stays a wrong proposal.
+- *Runs.* Training, prediction and checking refuse to start over existing outputs; each prediction row records its
+  adapter. Also reported: the no-checker wrong rate and a side-by-side with the confirmed wrongs of 3a and 3a-B.
+- *Limit.* Prompt, training targets and inputs, folds, some gold values and the checker all change against 3a-B, so
+  a difference cannot be attributed to the `referent` field alone.
+
 **Self-containment check.** Base Qwen 4B (no tuning) sees only `attributeKey` and `value` — no conversation — and
 answers `SELF_CONTAINED` or `NOT`. `NOT` holds the proposal (not proposed, kept, recoverable from source); no
 rewrite loop in this step. Its prompt is fixed before scoring and not changed after seeing results.
