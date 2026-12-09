@@ -16,12 +16,12 @@
 | # | 사실 | 상태 | 대본에 쓸 표현 | 근거 |
 |---|---|---|---|---|
 | S1 | 1962년 17세에 윌리엄 그랜트 앤 선즈에 위스키 재고 담당 사무원으로 입사 | ✅ | 그대로 | [William Grant & Sons — A master of patience](https://www.williamgrant.com/gb/stories/david-stewart/), [Wikipedia — David Stewart](https://www.wikipedia.com/wiki/David_Stewart_(master_blender)) |
-| S2 | 12년의 견습 끝에 1974년 몰트 마스터(일부 출처는 마스터 블렌더)가 됨. 당시 29세 | ✅(연도) ⚠️(직함) | "1974년, 스물아홉에 이 회사의 맛을 책임지는 자리에 오릅니다" — 직함 이름을 피한다 | 위 출처들, [Whisky Magazine — The quiet man](https://www.whiskymag.com/articles/the-quiet-man/) |
-| S3 | 2022년 발베니 근속 60년. "스카치 위스키 역사상 가장 오래 일한 몰트 마스터"로 소개됨 | ✅(60년) ⚠️(최장 기록은 보도 표현) | "60년을 한 회사에서 일했습니다" | [Master of Malt — 60 years](https://www.masterofmalt.com/blog/post/david-stewart-celebrates-60-years-at-the-balvenie), [Moodie Davitt Report](https://moodiedavittreport.com/honouring-a-malt-master-the-balvenie-60-released-in-tribute-to-david-stewart/) |
+| S2 | 12년의 견습 끝에 1974년(29세), "양조장 역사상 네 번째로 Balvenie의 몰트 마스터가 되었습니다" | ✅ | "1974년, 스물아홉 살에 발베니 역사상 네 번째 몰트 마스터가 됩니다" | 발베니 공식 한국어 연표(주인 캡처, 2026-12-09), [Wikipedia — David Stewart](https://www.wikipedia.com/wiki/David_Stewart_(master_blender)) |
+| S3 | 2022년 발베니 근속 60년(1962~2023년이면 60여 년). "스카치 위스키 역사상 가장 오래 일한 몰트 마스터"로 소개됨 | ✅(60년) ⚠️(최장 기록은 보도 표현) | "60년을 한 회사에서 일했습니다" | [Master of Malt — 60 years](https://www.masterofmalt.com/blog/post/david-stewart-celebrates-60-years-at-the-balvenie), [Moodie Davitt Report](https://moodiedavittreport.com/honouring-a-malt-master-the-balvenie-60-released-in-tribute-to-david-stewart/) |
 | S4 | 피니시(다른 통으로 옮겨 마무리)를 개척. 1983년 "클래식" 출시, 1993년 "더블우드"로 이름 변경 | ✅ | 그대로 | [The Whiskey Wash — DoubleWood 가이드](https://thewhiskeywash.com/whiskey-articles/the-ultimate-guide-to-the-balvenie-doublewood-12-year-old-whisky/), [The Scotsman — Meet the Malt Master](https://foodanddrink.scotsman.com/drink/meet-the-malt-master-dave-stewart-balvenie/) |
-| S5 | 실험 시작 시점: 1970년대 후반 vs 1982년 | ⚠️ | "1980년대 초" | 위 출처들 |
+| S5 | 공식 연표 1983년 항목: "처음으로 두 가지 다른 종류의 나무에서 발베니를 연속적으로 숙성하는 실험을 시도했습니다. 후에 이를 '피니싱'이라 부르며 발베니 클래식을 탄생시켰습니다." | ✅ | 실험과 클래식 출시를 1983년으로 쓴다. 2차 출처의 "1970년대 후반"·"1982년"은 쓰지 않는다 | 발베니 공식 한국어 연표(주인 캡처, 2026-12-09) |
 | S6 | 피니시가 업계 표준이 됨 | ⚠️(2차 출처의 평가) | 도입에서 단정하지 않는다. 쓴다면 "지금은 많은 증류소가 쓰는 방법" | [The Whiskey Wash](https://thewhiskeywash.com/scotch-whiskey/this-man-changed-whisky-forever-and-youve-probably-never-heard-of-him/) |
-| S7 | 견습생 켈시 매키니가 뒤를 이음 | ✅ | 쓸 필요가 있을 때만 | [Master of Malt — successor](https://www.masterofmalt.com/blog/post/the-balvenie-names-successor-to-david-c-stewart-mbe.aspx) |
+| S7 | 2018년 켈시 매키니를 견습 몰트 마스터로 지명, 2022년 10월 공동 몰트 마스터, 2023년 8월 매키니가 단독 몰트 마스터가 되고 스튜어트는 명예 대사(Honorary Ambassador)로 옮김 | ✅ | "2023년, 몰트 마스터 자리를 제자에게 넘기기까지" — "은퇴"는 쓰지 않는다(회사에 명예 대사로 남았다) | [Master of Malt — successor](https://www.masterofmalt.com/blog/post/the-balvenie-names-successor-to-david-c-stewart-mbe), [WhiskyCast](https://whiskycast.com/the-balvenies-david-stewart-stands-down/), [SLTN](https://sltn.co.uk/2023/01/12/kelsey-takes-the-torch-at-balvenie/) |
 
 ## 다섯 가지 공예와 플로어 몰팅
 
@@ -30,7 +30,8 @@
 | C1 | 공식 소개의 다섯 가지: 직접 키우는 보리, 플로어 몰팅, 구리 장인, 통 장인, 몰트 마스터 | ✅ | 그대로 | [William Grant & Sons — the most handcrafted](https://www.williamgrant.com/gb/stories/the-balvenie-the-most-handcrafted-of-single-malts/) |
 | C2 | 플로어 몰팅을 하는 몇 안 되는 스코틀랜드 증류소 | ✅ | 그대로 | 같음 |
 | C3 | 자체 몰팅이 필요한 몰트에서 차지하는 비율 | ⚠️ | 공식 수치가 없다. 2차 출처는 5~15%, 최근 출처 다수는 10~15%. "필요한 몰트의 일부, 많아야 열몇 퍼센트로 알려져 있습니다" | [Master of Malt](https://www.masterofmalt.com/blog/post/classic-whisky-balvenie-14-year-old-caribbean-cask/), [The Single Cask](https://www.thesinglecask.co.uk/blogs/distilleries/the-balvenie), [Whisky.com](https://www.whisky.com/whisky-database/distilleries/details/balvenie.html) |
-| C5 | 플로어 몰팅 공정: 보리를 물에 불려 바닥에 펼쳐 싹을 틔우고 사람이 뒤집어 준 뒤, 가마에서 열로 말린다. 탑 모양 지붕은 그 가마의 환기 지붕 | ❓ | 일반적인 공정 설명이지만 아직 출처를 읽지 않았다. 확인 전까지 대본 초안에만 두고 공개 전에 확인한다 | 후보: [Whiskipedia — Floor Maltings](https://whiskipedia.com/fundamentals/floor-maltings/) |
+| C5 | 몰팅 플로어: "몰트 장인들은 맥아 보리가 가마에 들어갈 준비가 될 때까지 손으로 돌리고, 무연탄과 신중하게 판단한 양의 피트를 사용하여 건조시켜 위스키의 복합성을 더합니다." "보리를 하루에 최대 4번 일주일에 7일 돌립니다." | ✅ | 손으로 돌림, 하루 최대 4번·주 7일(매일), 무연탄과 약간의 피트로 가마 건조 | 발베니 공식 한국어 페이지 `thebalvenie.com/ko-kr/crafting-the-balvenie/our-five-rare-crafts/malting-floor/` (주인 캡처, 2026-12-09) |
+| C6 | 탑 모양 지붕(파고다): "증류소를 상징하는 상징물이자 맥아 보리를 훈연하는 데 사용됩니다." | ✅ | "저 탑 모양 지붕이 바로 그 가마의 지붕입니다" | 발베니 공식 한국어 페이지 `thebalvenie.com/ko-kr/crafting-the-balvenie/the-distillery-story/` (주인 캡처, 2026-12-09) |
 | C4 | 보리 일부는 가족 농장(발베니 메인스)에서 재배 | ✅(일부) ❌(비율) | "보리 일부를 직접 키웁니다" | 같음 |
 
 ## 통 안의 화학
@@ -42,16 +43,20 @@
 | K3 | 바닐린 같은 방향족 알데하이드는 참나무 리그닌이 분해되며 생긴다. 통을 굽거나 그을릴 때, 그리고 숙성 중 알코올과 물에 의해 | ✅ | "통 안쪽을 그을리면 나무 성분이 쪼개지면서 바닐라 향 분자가 생깁니다" | [Conner, Paterson, Piggott 1992](https://www.dcs.ed.ac.uk/home/jhb/whisky/papers/caskanal.htm) |
 | K4 | 미국 백참나무는 바닐린이 풍부 | ✅(1개 출처, 왕립화학회 매체) | 그대로 | [Chemistry World (RSC)](https://rsc.org/images/Whisky_tcm18-138981.pdf) |
 | K5 | 두 번째 통에 배어 있던 술(셰리·럼·포트)의 향이 위스키로 옮겨 온다 | ⚠️(노트·제품 설명에는 일관되지만 화학 1차 출처는 아직 못 찾음) | "그 통이 전에 담았던 술의 흔적이 더해진다고 설명합니다" — 설명으로만 쓰고 분자 단위로 단정하지 않는다 | 세 병의 공식 제품 설명 |
+| K6 | "트래디셔널 (위스키) 오크통"의 뜻 | ❌(공식 정의 없음) | 정의하지 않는다. "특별한 술을 담았던 두 번째 통과 달리, 위스키 숙성에 늘 쓰여 온 기본 통" 정도의 해석으로만 쓴다. 후보 층위: 이전 내용물(버번, 2차 출처), 사용 횟수(리필, 2차 출처·추측), 관리 방식(자체 쿠퍼리지 — 단어와의 연결 근거 없음), 나무 종류(아메리칸 오크 — 12·21년만 공식). 규정상 "전통적 통"이라는 의미는 두 번째 통에도 해당해 이 맥락에 맞지 않는다(주인 지적으로 조사, 2026-12-09) | [LegacyDram](https://legacydram.com/blog/balvenie-12-doublewood-review-david-stewart-two-cask-1993/), [Cask Compare](https://www.caskcompare.com/blog/distilleries/balvenie/distillery-spotlight-the-balvenie-61cb7de3c1db7d0021f4c92f), [Me, My Wife & Whisky](https://www.memywifeandwhisky.com/reviews/review-116-balvenie-12-year-doublewood), [Nuvo](https://nuvomagazine.com/?p=19523), [Whisky Magazine](https://www.whiskymag.com/articles/growing-old-gracefully/), [Whisky.com](https://www.whisky.com/maturation-in-casks.html) |
+| K7 | 스코틀랜드 숙성 재고의 최대 90%가 버번 통 | ⚠️(2차 출처 1개) | "스코틀랜드에서는 미국 버번을 담았던 참나무 통을 가장 많이 씁니다" — 공개 전에 출처를 하나 더 찾는다 | [The Whisky Exchange](https://www.thewhiskyexchange.com/inspiration/article/18397/whisky-casks-types-sizes-their-impact-the-whisky-exchange) |
 
 ## 라인업
 
 | # | 사실 | 상태 | 근거 |
 |---|---|---|---|
 | L1 | 12 더블우드·14 캐리비안 캐스크·21 포트우드는 공식 사이트에서 "cask finishes"로 묶임 | ✅ | [The Balvenie — our whisky range](https://thebalvenie.com/our-whisky-range) (검색 결과 기준, 자동 접속은 막힘) |
-| L2 | 12 더블우드: 첫 통 미국 참나무(전통 위스키 통) → 올로로소 셰리 통. 국내 40% | ✅ | [데일리샷](https://dailyshot.co/blog/balvenie-lineup-price-guide-5df9af87), [The Whisky Exchange](https://www.thewhiskyexchange.com/p/284/balvenie-12-year-old-doublewood) |
+| L2 | 12 더블우드: 미국 참나무 통에서 숙성한 뒤 유럽산 참나무 셰리 통에서 약 9개월 마무리(공식 미국 몰). "올로로소"는 판매처 표현이고 현행 공식 문구에는 없음. 국내 40% | ✅(미국 참나무 → 유럽산 참나무 셰리 통) ⚠️(올로로소) | 현행 12년은 "셰리 통"으로만 쓴다. 1983년 실험의 올로로소(S4)와 구분 | [Balvenie 공식 미국 몰 — DoubleWood 12](https://shop.us.thebalvenie.com/products/the-balvenie-doublewood-12), [Whisky Advocate](https://whiskyadvocate.com/Balvenie-12-year-old-DoubleWood-43), 데일리샷 |
 | L3 | 14 캐리비안 캐스크: 서인도 제도 럼을 담았던 미국 참나무 통에서 마무리. 43% | ✅ | [Balvenie 공식 미국 몰](https://shop.us.thebalvenie.com/products/the-balvenie-caribbean-cask-14), 데일리샷 |
 | L6 | 공식 한국어 설명(주인이 공식 사이트에서 캡처, 2026-12-09). 12 더블우드: "셰리 피니시로 숙성하여 아름답고 달콤하고 균형 잡힌 위스키. 부드러운 꿀의 풍미와 시나몬이 풍부한 바닐라 스파이스의 향을 퍼트립니다." 14 캐리비안 캐스크: "트래디셔널 위스키 오크통에서 14년 동안 숙성시킨 후 캐리비안 럼을 숙성했던 오크통에서 추가 숙성을 합니다." 21 포트우드: "포트 우드 피니시로 숙성하여 놀랍도록 부드럽고 세련된 위스키입니다. 크림 같은 과일 및 부드러운 꿀과 향신료의 풍미를 자랑합니다." | ✅ | 발베니 공식 사이트 한국어 라인업 페이지 |
-| L4 | 21 포트우드: 버번 통 숙성 뒤 포트 파이프(포트 와인 통)에서 마무리. 영국 표준 40%, 시장·판본마다 다름(면세 47.6% 판도 있음) | ✅(통) ⚠️(도수) | [Whisky Magazine](https://www.whiskymag.com/tastings/the-balvenie-21-years-old-portwood-finish/), [Malt and Oak](https://maltandoak.com/comparing-the-two-versions-of-the-21-year-old-balvenie-portwood/) |
+| L4 | 21 포트우드: 포트 파이프(포트 와인 통)에서 마무리. 첫 번째 통은 판매처들이 "버번 미국 참나무" 또는 "트래디셔널 위스키 오크"로 씀(공식 문구 못 찾음). 영국 표준 40%, 판본마다 다름 | ✅(포트 파이프) ⚠️(첫 번째 통·도수) | 첫 번째 통을 특정하지 않는다 | [Whisky Magazine](https://www.whiskymag.com/tastings/the-balvenie-21-years-old-portwood-finish/), [Malt and Oak](https://maltandoak.com/comparing-the-two-versions-of-the-21-year-old-balvenie-portwood/), [Flask](https://flaskfinewines.com/products/balvenie-21-port-wood) |
+| L7 | 공식 한국어 제품 페이지의 "첫 번째·두 번째 캐스크"(주인 캡처, 2026-12-09). **12 더블우드**: 첫 번째 "위스키 오크", 두 번째 "셰리 오크". 설명 "셰리 오크통 피니시로 숙성되어 달콤하고 균형 잡힌 위스키입니다. 부드러운 꿀 노트가 부드러운 계피와 바닐라 향신료의 풍미를 더합니다." **14 캐리비안 캐스크**: 첫 번째 "오크 캐스크 — 이 싱글 몰트는 트래디셔널 위스키 오크통에서 수년간 숙성된 후 캐리비안 럼을 보관했던 오크통으로 옮겨져 추가 숙성 기간을 거칩니다." 두 번째 "럼 캐스크 — 캐리비안 럼 캐스크에서 추가 숙성하여 발베니의 바닐라 노트를 강화하며 위스키에 스파이시한 풍미를 더합니다." **21 포트우드**: 첫 번째 제목 "아메리칸 오크", 본문 "첫 번째 트래디셔널 오크통의 숙성으로 위스키의 풍미를 부드럽게 하고 캐릭터를 더합니다." 두 번째 "포트 캐스크 — 두 번째 캐스크 숙성은 발베니 포트우드의 핵심이며 세련미와 놀라운 복합적인 풍미를 지닌 싱글 몰트를 만들어냅니다." **16 프렌치 오크(라인업 밖, 참고)**: 첫 번째 "아메리칸 오크 — 아메리칸 오크 캐스크에서 16년간 숙성되어 풍부한 바닐라 스파이스와 따뜻한 꿀의 풍미를 선사합니다." | ✅(문구) ⚠️(해석) | ① 첫 번째 캐스크 제목이 병마다 다르다(위스키 오크 / 오크 캐스크 / 아메리칸 오크). "트래디셔널 오크통 = 아메리칸 오크"로 등식화하지 않는다(주인 지적, 2026-12-09 — 같은 뜻이면 14년도 아메리칸 오크라고 썼을 것). ② 아메리칸 오크라고 말할 수 있는 건 12년(L2 공식 미국 몰)과 21년(제목)뿐이고, 14년의 나무 종류는 공식으로 알 수 없다. 세 병의 첫 번째 통이 "같다"고 쓰지 않는다. ③ 발베니는 아메리칸 오크 첫 번째 통이 "바닐라 스파이스와 꿀"을 준다고 설명한다(16년 페이지). ④ 럼 통은 "바닐라 노트를 강화하며 스파이시한 풍미를 더한다"고 설명한다 | 발베니 공식 한국어 제품 페이지 |
+| L8 | 공식 영어 제품 페이지 "The First and Second Cask"(주인 캡처, 2026-12-09). **12**: First "WHISKY OAK — Many years of maturation in traditional whisky casks mellows the maturing spirit and imparts warming layers of vanilla spiciness." Second "SHERRY OAK — Further maturation in European Oak Sherry casks increases complexity, bringing fruity, honeyed depths to the resulting Single Malt." **14**: First "OAK CASK — This Single Malt spent many years maturing in traditional whisky oak casks before being transferred to casks that previously held Caribbean rum for a final period of maturation." Second "RUM CASK — Further maturation in Caribbean rum casks enhance The Balvenie's vanilla notes, whilst adding spicy aromatic qualities to the whisky." **16(참고)**: First "AMERICAN OAK — Sixteen years of maturation in American Oak casks brings an abundance of vanilla spice and warm honey notes." Second "PINEAU CASK — …grapefruit, geranium, glazed fruit and ginger." **21**: First "AMERICAN OAK — The first traditional whisky oak maturation mellows the spirit and builds character." Second "PORT CASK — A second cask ageing is at the heart of The Balvenie Portwood and produces a single malt of refinement and remarkable complexity." | ✅ | ① 세 병 모두 첫 번째 통은 "traditional whisky (oak) casks"라고 같은 이름으로 부른다 — "세 병의 첫 번째 통은 같은 이름의 통"이라고 써도 된다. 나무 종류(아메리칸 오크)는 12·21년만 확인. ② **12년: 첫 번째 통 = 바닐라 향신료, 두 번째(셰리) 통 = 과일과 꿀 같은 깊이.** 꿀을 첫 번째 통 몫으로 쓰지 않는다(16년 페이지는 꿀을 아메리칸 오크 몫으로 써서 페이지마다 다르다 — 이 편은 12년 페이지를 따른다). ③ 14년 럼 통 = 바닐라 강화 + 향신료 | 발베니 공식 영어 제품 페이지 |
 | L5 | 2026-08-19~11-17 데일리샷 위스키 판매 1위는 12 더블우드 | ✅(한 판매처) | 데일리샷 |
 
 ## 테이스팅 노트 — 겹치는 단어만
@@ -87,5 +92,4 @@
 ## 남은 것
 - 데이비드 스튜어트 사진의 공개 라이선스: 화면 자료 수집(4단계)에서 찾는다.
 - K5(두 번째 통의 향이 옮겨 오는 원리)의 화학 1차 출처: 찾으면 ⚠️를 올리고, 못 찾으면 "설명합니다" 표현으로 둔다.
-- 첫 번째 통이 "버번을 담았던 미국 참나무 통"이라는 연결: 공식은 "트래디셔널 위스키 오크통"이라고만 쓴다(L6). 대본에서는 "흔히 ~를 말합니다"로 단정하지 않는다.
-- C5(플로어 몰팅 공정과 탑 지붕): 공개 전에 출처를 읽는다.
+- 첫 번째 통이 "버번을 담았던" 통이라는 연결은 공식 문구에 없다(L7은 아메리칸 오크까지만). 대본에서는 "흔히"로 둔다(K1 ⚠️).
