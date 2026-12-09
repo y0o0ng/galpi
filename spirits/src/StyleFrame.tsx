@@ -1,27 +1,14 @@
 // 스타일 시안: 병 실루엣 → 스코틀랜드 지도 모핑 → 스페이사이드 확대 → 연표.
-// 색·글자·움직임 속도·모핑 품질을 판단하기 위한 15초 장면이다. 제작 계약이 아니다.
+// 이어서 점이 증류소 사진으로 열리는 실사 장면(LiveScenes)이 붙는다. 스타일 판단용 시안이고 제작 계약이 아니다.
 import React, { useMemo } from 'react';
 import { AbsoluteFill, Easing, interpolate, useCurrentFrame } from 'remotion';
-import { loadFont as loadSerif } from '@remotion/google-fonts/NotoSerifKR';
-import { loadFont as loadSans } from '@remotion/google-fonts/NotoSansKR';
 import { geoMercator, geoPath } from 'd3-geo';
 // @ts-expect-error flubber에는 타입 정의가 없다.
 import { interpolate as morph } from 'flubber';
 import britain from './data/britain.json';
+import { LiveScenes } from './LiveScenes';
+import { C, H, W, sans, serif } from './style';
 
-const serif = loadSerif('normal', { weights: ['500', '700'] }).fontFamily;
-const sans = loadSans('normal', { weights: ['400', '500'] }).fontFamily;
-
-const C = {
-  paper: '#EEE8DC',
-  ink: '#2A2824',
-  faint: '#CBC2B2',
-  muted: '#8A8172',
-  amber: '#B0701E',
-};
-
-const W = 1920;
-const H = 1080;
 const ease = Easing.bezier(0.65, 0, 0.35, 1);
 const DUFFTOWN: [number, number] = [-3.13, 57.447];
 
@@ -176,6 +163,8 @@ export const StyleFrame: React.FC = () => {
           </g>
         ))}
       </svg>
+      <Grain />
+      <LiveScenes from={430} dot={[W / 2 - 140, H / 2 - 80]} />
       <Grain />
     </AbsoluteFill>
   );
