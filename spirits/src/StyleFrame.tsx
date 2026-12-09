@@ -8,13 +8,12 @@ import { interpolate as morph } from 'flubber';
 import britain from './data/britain.json';
 import { LiveScenes } from './LiveScenes';
 import { C, H, W, sans, serif } from './style';
+import { Grain } from './parts/Grain';
+import { BOTTLE } from './parts/shapes';
 
 const ease = Easing.bezier(0.65, 0, 0.35, 1);
 const DUFFTOWN: [number, number] = [-3.13, 57.447];
 
-// 라벨 없는 일반 위스키 병(특정 브랜드 형태가 아니다).
-const BOTTLE =
-  'M 930 200 L 990 200 L 990 270 L 985 270 L 985 360 Q 985 420 1045 460 Q 1090 495 1090 560 L 1090 860 Q 1090 880 1070 880 L 850 880 Q 830 880 830 860 L 830 560 Q 830 495 875 460 Q 935 420 935 360 L 935 270 L 930 270 Z';
 
 type Ring = [number, number][];
 const units = (britain as unknown as { units: Record<string, Ring[]> }).units;
@@ -45,15 +44,6 @@ const useMap = () =>
     };
   }, []);
 
-const Grain: React.FC = () => (
-  <svg width={W} height={H} style={{ position: 'absolute', inset: 0, opacity: 0.18, mixBlendMode: 'multiply' }}>
-    <filter id="grain">
-      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves={2} seed={3} />
-      <feColorMatrix type="saturate" values="0" />
-    </filter>
-    <rect width={W} height={H} filter="url(#grain)" />
-  </svg>
-);
 
 export const StyleFrame: React.FC = () => {
   const f = useCurrentFrame();
