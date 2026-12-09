@@ -2,3 +2,5 @@ node_modules/
 out/
 # 외부 영상·사진 원본은 재배포하지 않는다. 출처는 media-sources.md에 남긴다.
 public/media/
+# 임시·최종 내레이션 음성은 git에 넣지 않는다.
+public/voice/
