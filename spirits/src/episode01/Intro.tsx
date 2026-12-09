@@ -1,180 +1,151 @@
-// 1. 도입: 실제 더블우드 사진 → 라벨 사진 카드 위에 이름과 두 캐스크를 주석으로 읽는다 → 캐스크 더미 위 질문 → 타이틀의 작은 병.
-// 사진이 화면을 채우고, 그래픽은 그 위의 얇은 주석 층이다(Vox Darkroom 방식).
+// 1. 도입: 컷 목록 episodes/01-balvenie/shots-01-intro.md 그대로 18컷.
+// 컷 시작은 "몇 번째 줄 시작에서 몇 초 뒤"로 묶어, 녹음이 바뀌어도 내레이션을 따라간다.
 import React from 'react';
-import { AbsoluteFill, Img, staticFile, useCurrentFrame } from 'remotion';
-import { C, sans, serif } from '../style';
-import { BOTTLE, ramp, scalePath } from '../parts/shapes';
-import { GRADE, lerpCam, photoLayout, type Win } from '../parts/photo';
-import type { Line } from './timeline';
+import { Sequence } from 'remotion';
+import { DocumentShot, Marker, PhotoShot, QuoteCard, Tag, VideoShot, markerCircle, markerLine, type Pic } from '../parts/Shot';
+import { ramp } from '../parts/shapes';
+import { FPS, type Line } from './timeline';
 
-export const TITLE_BOTTLE = scalePath(BOTTLE, 0.6); // 2. 타이틀이 이 병에서 시작한다
+const m = (file: string, w: number, h: number): Pic => ({ src: `media/${file}`, w, h });
+const SET = m('ep01/doublewood-set.jpg', 3840, 2880);
+const LABEL = m('ep01/doublewood-label.jpg', 1230, 1985);
+const GLASS = m('ep01/glass-bar.jpg', 3840, 2560);
+const TWO = m('ep01/glencairn-two.jpg', 3840, 3248);
+const ROWS = m('ep01/barrels-rows.jpg', 2508, 1894);
+const OAK = m('ep01/oak-barrels.jpg', 3840, 2880);
+const BOURBON = m('ep01/bourbon-barrels.jpg', 3264, 1836);
+const SHERRY = m('ep01/sherry-bodega.jpg', 3840, 2560);
+const JURA = m('ep01/casks-jura.jpg', 3840, 2521);
+const DIST = m('balvenie-geograph-8120531.jpg', 3840, 2880);
+const STILLS = m('ep01/stills.jpg', 3200, 2400);
+const SPEY = m('ep01/speyside.jpg', 1600, 956);
+const CLOCK = m('ep01/dufftown-clock.jpg', 3840, 2573);
 
-const FULL: Win = { x: 0, y: 0, w: 1920, h: 1080 };
-const SET = { src: 'media/ep01/doublewood-set.jpg', w: 3840, h: 2880 };
-const LABEL = { src: 'media/ep01/doublewood-label.jpg', w: 1230, h: 1985 };
-const CASKS = { src: 'media/ep01/casks-jura.jpg', w: 3840, h: 2521 };
-const CARD: Win = { x: 150, y: 60, w: 760, h: 960 };
-const COL = 1010; // 오른쪽 풀이 단의 왼쪽 끝
-
-// 라벨 사진 속 위치(비율). doublewood-label.jpg를 격자로 재서 정했다.
+// 라벨을 액자로 띄우는 자리와 라벨 사진 속 위치(비율, 격자로 잼)
+const DOC = { x: 650, y: 40, w: 620, h: 1000 };
 const L = {
-  word: { x0: 0.138, mid: 0.44, x1: 0.732, y: 0.478, under: 0.508 },
-  two: { x0: 0.102, x1: 0.777, y: 0.531, under: 0.546 },
+  word: { x0: 0.138, x1: 0.732, y: 0.51 },
+  two: { x0: 0.102, x1: 0.777, y: 0.548 },
   first: { x0: 0.045, x1: 0.418, y0: 0.648, y1: 0.822 },
   second: { x0: 0.425, x1: 0.88, y0: 0.648, y1: 0.822 },
 };
 
-const Chip: React.FC<{ style: React.CSSProperties; children: React.ReactNode }> = ({ style, children }) => (
-  <div style={{ position: 'absolute', background: C.paper, padding: '18px 26px', boxShadow: '0 10px 30px rgba(42,40,36,0.18)', ...style }}>{children}</div>
-);
+type ShotDef = { line: number; at: number; render: () => React.ReactNode };
 
-export const Intro: React.FC<{ lines: Line[] }> = ({ lines }) => {
-  const f = useCurrentFrame();
-  const at = (i: number) => lines[i].from;
-  const end = (i: number) => lines[i].to;
+const SHOTS: ShotDef[] = [
+  { line: 0, at: 0, render: () => <VideoShot src="media/mixkit-5145.mp4" w={1080} h={1920} startFrom={30} /> },
+  { line: 0, at: 2.6, render: () => <PhotoShot pic={GLASS} from={{ nx: 0.68, ny: 0.55, zoom: 1.35 }} to={{ nx: 0.74, ny: 0.55, zoom: 1.4 }} /> },
+  {
+    line: 0, at: 5.0, render: () => (
+      <>
+        <PhotoShot pic={SET} from={{ nx: 0.6, ny: 0.52, zoom: 1.0 }} to={{ nx: 0.68, ny: 0.52, zoom: 1.12 }} />
+        <Tag text="2026년 가을 · 판매 1위" note="한 온라인 주류 판매처 기준 · 2026.8.19–11.17" />
+      </>
+    ),
+  },
+  { line: 1, at: 0, render: () => <PhotoShot pic={SET} from={{ nx: 0.72, ny: 0.6, zoom: 1.6 }} to={{ nx: 0.73, ny: 0.63, zoom: 1.95 }} /> },
+  {
+    line: 1, at: 2.1, render: () => (
+      <DocumentShot pic={LABEL} bg={SET} win={DOC} from={{ nx: 0.44, ny: 0.49, zoom: 1.45 }} to={{ nx: 0.44, ny: 0.5, zoom: 1.55 }}
+        overlay={(P, f) => {
+          const [x0, y] = P(L.word.x0, L.word.y);
+          const [x1] = P(L.word.x1, L.word.y);
+          return <Marker d={markerLine(x0, y, x1, 3)} progress={ramp(f, 12, 32)} />;
+        }}
+      />
+    ),
+  },
+  { line: 2, at: 0, render: () => <PhotoShot pic={TWO} from={{ nx: 0.5, ny: 0.62, zoom: 1.0 }} to={{ nx: 0.5, ny: 0.64, zoom: 1.1 }} /> },
+  {
+    line: 2, at: 2.55, render: () => (
+      <>
+        <DocumentShot pic={LABEL} bg={SET} win={DOC} from={{ nx: 0.4, ny: 0.53, zoom: 1.5 }} to={{ nx: 0.48, ny: 0.53, zoom: 1.5 }}
+          overlay={(P, f) => {
+            const [x0, y] = P(L.two.x0, L.two.y);
+            const [x1] = P(L.two.x1, L.two.y);
+            return <Marker d={markerLine(x0, y, x1, 7)} progress={ramp(f, 8, 30)} />;
+          }}
+        />
+        <Tag text="두 개의 캐스크에서 숙성" note="MATURED IN TWO DISTINCT CASKS" delay={24} />
+      </>
+    ),
+  },
+  {
+    line: 2, at: 4.95, render: () => (
+      <>
+        <PhotoShot pic={ROWS} from={{ nx: 0.35, ny: 0.6, zoom: 1.12 }} to={{ nx: 0.62, ny: 0.6, zoom: 1.12 }} />
+        <Tag text="CASK · 캐스크" />
+      </>
+    ),
+  },
+  { line: 2, at: 6.95, render: () => <PhotoShot pic={OAK} from={{ nx: 0.5, ny: 0.7, zoom: 1.05 }} to={{ nx: 0.5, ny: 0.6, zoom: 1.12 }} /> },
+  {
+    line: 3, at: 0, render: () => (
+      <>
+        <PhotoShot pic={BOURBON} from={{ nx: 0.5, ny: 0.5, zoom: 1.0 }} to={{ nx: 0.45, ny: 0.48, zoom: 1.15 }} />
+        <Tag text="① 첫 번째 캐스크" />
+      </>
+    ),
+  },
+  {
+    line: 3, at: 2.3, render: () => (
+      <>
+        <PhotoShot pic={SHERRY} from={{ nx: 0.5, ny: 0.55, zoom: 1.0 }} to={{ nx: 0.5, ny: 0.55, zoom: 1.2 }} />
+        <Tag text="② 두 번째 캐스크 · 셰리" />
+      </>
+    ),
+  },
+  {
+    line: 3, at: 4.6, render: () => (
+      <DocumentShot pic={LABEL} bg={SET} win={DOC} from={{ nx: 0.46, ny: 0.735, zoom: 1.3 }} to={{ nx: 0.46, ny: 0.74, zoom: 1.35 }}
+        overlay={(P, f) => {
+          const box = (b: typeof L.first) => {
+            const [x0, y0] = P(b.x0, b.y0);
+            const [x1, y1] = P(b.x1, b.y1);
+            return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, rx: (x1 - x0) / 2 + 18, ry: (y1 - y0) / 2 + 22, bottom: y1 };
+          };
+          const a = box(L.first);
+          const b = box(L.second);
+          const arrow = `M ${a.cx} ${a.bottom + 34} Q ${(a.cx + b.cx) / 2} ${a.bottom + 110} ${b.cx} ${b.bottom + 34}`;
+          return (
+            <>
+              <Marker d={markerCircle(a.cx, a.cy, a.rx, a.ry, 2)} progress={ramp(f, 4, 22)} width={6} />
+              <Marker d={markerCircle(b.cx, b.cy, b.rx, b.ry, 5)} progress={ramp(f, 16, 34)} width={6} />
+              <Marker d={arrow} progress={ramp(f, 34, 58)} width={6} />
+            </>
+          );
+        }}
+      />
+    ),
+  },
+  { line: 4, at: 0, render: () => <PhotoShot pic={JURA} from={{ nx: 0.5, ny: 0.6, zoom: 1.0 }} to={{ nx: 0.48, ny: 0.62, zoom: 1.12 }} dark={0.35} /> },
+  { line: 4, at: 3.05, render: () => <QuoteCard text="왜 굳이 옮길까?" /> },
+  { line: 5, at: 0, render: () => <PhotoShot pic={DIST} from={{ nx: 0.45, ny: 0.5, zoom: 1.0 }} to={{ nx: 0.42, ny: 0.48, zoom: 1.12 }} dark={0.3} /> },
+  { line: 5, at: 2.45, render: () => <PhotoShot pic={STILLS} from={{ nx: 0.5, ny: 0.5, zoom: 1.05 }} to={{ nx: 0.5, ny: 0.45, zoom: 1.18 }} dark={0.15} /> },
+  { line: 6, at: 0, render: () => <PhotoShot pic={SPEY} from={{ nx: 0.42, ny: 0.5, zoom: 1.02 }} to={{ nx: 0.56, ny: 0.5, zoom: 1.02 }} /> },
+  {
+    line: 6, at: 2.45, render: () => (
+      <>
+        <PhotoShot pic={CLOCK} from={{ nx: 0.5, ny: 0.55, zoom: 1.0 }} to={{ nx: 0.5, ny: 0.5, zoom: 1.15 }} />
+        <Tag text="DUFFTOWN · 더프타운" />
+      </>
+    ),
+  },
+];
 
-  // 장면 A: 실제 병 사진, 병 쪽으로 천천히 다가간다
-  const setIn = ramp(f, 0, 25);
-  const setOut = ramp(f, at(1) - 5, at(1) + 20);
-  const setCam = lerpCam({ nx: 0.55, ny: 0.5, zoom: 1 }, { nx: 0.7, ny: 0.52, zoom: 1.18 }, ramp(f, 0, at(1) + 20));
-  const set = photoLayout(FULL, SET, setCam);
-  const sales = ramp(f, 30, 55) * (1 - setOut);
-
-  // 장면 B: 라벨 사진 카드
-  const cardIn = ramp(f, at(1) - 5, at(1) + 20);
-  const cardOut = ramp(f, at(4) - 10, at(4) + 15);
-  const camWord = { nx: 0.44, ny: 0.5, zoom: 1.15 };
-  const camPanels = { nx: 0.46, ny: 0.735, zoom: 1.2 };
-  const card = photoLayout(CARD, LABEL, lerpCam(camWord, camPanels, ramp(f, at(3) - 10, at(3) + 30)));
-  const wordLine = ramp(f, at(1) + 20, at(1) + 45);
-  const gDouble = ramp(f, at(2) + 20, at(2) + 40);
-  const gWood = ramp(f, at(2) + 45, at(2) + 65);
-  const twoLine = ramp(f, at(2) + 150, at(2) + 175);
-  const gTwo = ramp(f, at(2) + 165, at(2) + 190);
-  const glossOut = ramp(f, at(3) - 15, at(3) + 5);
-  const boxes = ramp(f, at(3) + 25, at(3) + 50);
-  const arrow = ramp(f, at(3) + 70, at(3) + 110);
-  const g1 = ramp(f, at(3) + 35, at(3) + 55);
-  const g2 = ramp(f, at(3) + 85, at(3) + 105);
-
-  // 장면 C: 캐스크 더미 위 질문
-  const casksIn = ramp(f, at(4) - 10, at(4) + 15);
-  const casksOut = ramp(f, at(6) + 5, at(6) + 35);
-  const casks = photoLayout(FULL, CASKS, lerpCam({ nx: 0.5, ny: 0.6, zoom: 1.0 }, { nx: 0.5, ny: 0.62, zoom: 1.1 }, ramp(f, at(4), end(6))));
-  const q1 = ramp(f, at(4) + 10, at(4) + 30);
-  const q2 = ramp(f, at(5) + 5, at(5) + 25);
-  const qOut = ramp(f, at(6), at(6) + 15);
-
-  // 장면 D: 타이틀로 넘어갈 작은 병
-  const bottle = ramp(f, at(6) + 25, at(6) + 75);
-
-  // 라벨 위 주석 좌표
-  const P = card.toScreen;
-  const [wx0, wy] = P(L.word.x0, L.word.under);
-  const [wx1] = P(L.word.x1, L.word.under);
-  const [wmid] = P(L.word.mid, L.word.under);
-  const [tx0, ty] = P(L.two.x0, L.two.under);
-  const [tx1] = P(L.two.x1, L.two.under);
-  const box = (b: typeof L.first) => {
-    const [x0, y0] = P(b.x0, b.y0);
-    const [x1, y1] = P(b.x1, b.y1);
-    return { x0, y0, x1, y1 };
-  };
-  const b1 = box(L.first);
-  const b2 = box(L.second);
-  const rowY = [360, 520, 680];
-
+export const Intro: React.FC<{ lines: Line[]; end: number }> = ({ lines, end }) => {
+  const starts = SHOTS.map((s) => lines[s.line].from + Math.round(s.at * FPS));
   return (
-    <AbsoluteFill style={{ background: C.paper }}>
-      {/* A. 병 사진 */}
-      {setOut < 1 && (
-        <AbsoluteFill style={{ overflow: 'hidden', opacity: setIn * (1 - setOut) }}>
-          <Img src={staticFile(SET.src)} style={{ ...set.imgStyle, filter: GRADE }} />
-        </AbsoluteFill>
-      )}
-      <Chip style={{ left: 90, top: 790, opacity: sales, transform: `translateY(${(1 - sales) * 10}px)` }}>
-        <div style={{ fontFamily: sans, fontSize: 17, letterSpacing: 4, color: C.amber }}>2026년 가을</div>
-        <div style={{ fontFamily: serif, fontWeight: 700, fontSize: 40, color: C.ink, marginTop: 4 }}>위스키 판매 1위</div>
-        <div style={{ fontFamily: sans, fontSize: 15, color: C.muted, marginTop: 8 }}>한 온라인 주류 판매처 기준 · 2026.8.19–11.17</div>
-      </Chip>
-
-      {/* B. 라벨 사진 카드 */}
-      {cardIn > 0 && cardOut < 1 && (
-        <>
-          <div style={{ position: 'absolute', left: CARD.x, top: CARD.y, width: CARD.w, height: CARD.h, overflow: 'hidden', opacity: cardIn * (1 - cardOut), boxShadow: '0 18px 44px rgba(42,40,36,0.2)' }}>
-            <Img src={staticFile(LABEL.src)} style={{ ...card.imgStyle, filter: GRADE }} />
-          </div>
-          <svg width={1920} height={1080} style={{ position: 'absolute', inset: 0, opacity: cardIn * (1 - cardOut) }}>
-            {/* DOUBLEWOOD: 이름 전체 → DOUBLE·WOOD 따로 밑줄. 지시선 없이 오른쪽 풀이와 순서로 짝짓는다 */}
-            <line x1={wx0} y1={wy} x2={wx0 + (wx1 - wx0) * wordLine} y2={wy} stroke={C.amber} strokeWidth={4} opacity={(1 - gDouble) * (1 - glossOut)} />
-            <line x1={wx0} y1={wy} x2={wx0 + (wmid - 6 - wx0) * gDouble} y2={wy} stroke={C.amber} strokeWidth={5} opacity={1 - glossOut} />
-            <line x1={wmid + 6} y1={wy} x2={wmid + 6 + (wx1 - wmid - 6) * gWood} y2={wy} stroke={C.amber} strokeWidth={5} opacity={1 - glossOut} />
-            {/* MATURED IN TWO DISTINCT CASKS */}
-            <line x1={tx0} y1={ty} x2={tx0 + (tx1 - tx0) * twoLine} y2={ty} stroke={C.amber} strokeWidth={4} opacity={1 - glossOut} />
-            {/* 첫 번째·두 번째 캐스크 칸 */}
-            {[b1, b2].map((b, i) => (
-              <rect key={i} x={b.x0 - 6} y={b.y0 - 6} width={(b.x1 - b.x0 + 12) * boxes} height={b.y1 - b.y0 + 12} fill="none" stroke={C.amber} strokeWidth={4} rx={4} />
-            ))}
-            {[b1, b2].map((b, i) => (
-              <g key={`n${i}`} opacity={boxes}>
-                <circle cx={b.x0 + 8} cy={b.y0 - 8} r={22} fill={C.amber} />
-                <text x={b.x0 + 8} y={b.y0} textAnchor="middle" fontFamily={serif} fontWeight={700} fontSize={26} fill={C.paper}>{i + 1}</text>
-              </g>
-            ))}
-            {arrow > 0 && (
-              <path
-                d={`M ${(b1.x0 + b1.x1) / 2} ${b1.y1 + 14} Q ${(b1.x1 + b2.x0) / 2} ${b1.y1 + 90} ${(b2.x0 + b2.x1) / 2} ${b2.y1 + 14}`}
-                fill="none" stroke={C.amber} strokeWidth={4} strokeLinecap="round" pathLength={1} strokeDasharray="1" strokeDashoffset={1 - arrow}
-              />
-            )}
-          </svg>
-
-          {/* 오른쪽 풀이 단 */}
-          <div style={{ position: 'absolute', left: COL, top: 150, opacity: cardIn * (1 - glossOut) }}>
-            <div style={{ fontFamily: sans, fontSize: 18, letterSpacing: 5, color: C.amber }}>라벨 위의 이름</div>
-            <div style={{ fontFamily: serif, fontWeight: 700, fontSize: 64, color: C.ink, marginTop: 8 }}>DOUBLEWOOD</div>
-          </div>
-          {[
-            { y: rowY[0], a: gDouble, k: 'DOUBLE', v: '두 번' },
-            { y: rowY[1], a: gWood, k: 'WOOD', v: '나무 통, 캐스크' },
-            { y: rowY[2], a: gTwo, k: 'MATURED IN TWO DISTINCT CASKS', v: '서로 다른 두 캐스크에서 숙성' },
-          ].map((r) => (
-            <div key={r.k} style={{ position: 'absolute', left: COL, top: r.y - 34, opacity: r.a * (1 - glossOut), transform: `translateX(${(1 - r.a) * 14}px)` }}>
-              <div style={{ fontFamily: sans, fontSize: 17, letterSpacing: 3, color: C.muted }}>{r.k}</div>
-              <div style={{ fontFamily: serif, fontWeight: 700, fontSize: 44, color: C.ink, marginTop: 4 }}>{r.v}</div>
-            </div>
-          ))}
-          {[
-            { y: 420, a: g1, n: '①', k: 'FIRST CASK', v: '첫 번째 캐스크에서 익히고' },
-            { y: 600, a: g2, n: '②', k: 'SECOND CASK', v: '두 번째 캐스크에서 마무리' },
-          ].map((r) => (
-            <div key={r.k} style={{ position: 'absolute', left: COL, top: r.y, opacity: r.a * (1 - cardOut), transform: `translateX(${(1 - r.a) * 14}px)` }}>
-              <div style={{ fontFamily: sans, fontSize: 17, letterSpacing: 3, color: C.muted }}>{r.n} {r.k}</div>
-              <div style={{ fontFamily: serif, fontWeight: 700, fontSize: 48, color: C.ink, marginTop: 6 }}>{r.v}</div>
-            </div>
-          ))}
-        </>
-      )}
-
-      {/* C. 캐스크 더미 위 질문 */}
-      {casksIn > 0 && casksOut < 1 && (
-        <AbsoluteFill style={{ overflow: 'hidden', opacity: casksIn * (1 - casksOut) }}>
-          <Img src={staticFile(CASKS.src)} style={{ ...casks.imgStyle, filter: `${GRADE} brightness(0.5)` }} />
-          <div style={{ position: 'absolute', top: 360, width: '100%', textAlign: 'center', opacity: 1 - qOut }}>
-            <div style={{ fontFamily: serif, fontWeight: 700, fontSize: 72, color: C.paper, opacity: q1, transform: `translateY(${(1 - q1) * 14}px)` }}>왜 굳이 옮길까?</div>
-            <div style={{ fontFamily: serif, fontWeight: 500, fontSize: 48, color: C.paper, marginTop: 24, opacity: q2 * 0.85, transform: `translateY(${(1 - q2) * 14}px)` }}>
-              처음 생각한 사람은 누구였을까?
-            </div>
-          </div>
-        </AbsoluteFill>
-      )}
-
-      {/* D. 타이틀로 넘어갈 작은 병 */}
-      {bottle > 0 && (
-        <svg width={1920} height={1080} style={{ position: 'absolute', inset: 0 }}>
-          <path d={TITLE_BOTTLE} fill={C.ink} fillOpacity={0.05 * bottle} stroke={C.ink} strokeWidth={2.2} pathLength={1} strokeDasharray="1" strokeDashoffset={1 - bottle} />
-        </svg>
-      )}
-    </AbsoluteFill>
+    <>
+      {SHOTS.map((s, i) => {
+        const from = starts[i];
+        const to = i + 1 < SHOTS.length ? starts[i + 1] + 5 : end; // 다음 컷이 디졸브로 덮을 만큼 겹친다
+        return (
+          <Sequence key={i} from={from} durationInFrames={Math.max(1, to - from)}>
+            {s.render()}
+          </Sequence>
+        );
+      })}
+    </>
   );
 };

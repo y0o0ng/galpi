@@ -17,9 +17,7 @@ export const Episode01: React.FC = () => {
         </Sequence>
       ))}
       {/* 1. 도입: 2. 타이틀이 시작될 때까지 */}
-      <Sequence from={0} durationInFrames={s3.from}>
-        <Intro lines={s1.lines} />
-      </Sequence>
+      <Intro lines={s1.lines} end={s3.from} />
       <Grain />
     </AbsoluteFill>
   );
