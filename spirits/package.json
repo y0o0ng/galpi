@@ -9,17 +9,21 @@
   "type": "module",
   "private": true,
   "dependencies": {
+    "@react-three/fiber": "^9.8.2",
     "@remotion/cli": "^4.0.549",
     "@remotion/google-fonts": "^4.0.549",
+    "@remotion/three": "^4.0.549",
     "d3-geo": "^3.1.2",
     "flubber": "^0.4.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "remotion": "^4.0.549"
+    "remotion": "^4.0.549",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/d3-geo": "^3.1.1",
     "@types/react": "^19.3.3",
+    "@types/three": "^0.187.0",
     "typescript": "^7.0.2"
   }
 }
