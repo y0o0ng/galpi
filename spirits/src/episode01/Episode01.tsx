@@ -5,6 +5,7 @@ import { C } from '../style';
 import { Grain } from '../parts/Grain';
 import { LINES, sectionSpan } from './timeline';
 import { Intro } from './Intro';
+import { IntroMotion } from './IntroMotion';
 
 export const Episode01: React.FC = () => {
   const s1 = sectionSpan('1');
@@ -17,7 +18,15 @@ export const Episode01: React.FC = () => {
         </Sequence>
       ))}
       {/* 1. 도입: 2. 타이틀이 시작될 때까지 */}
-      <Intro lines={s1.lines} end={s3.from} />
+      {/* 시험: 앞 20초(줄 0~2)는 모션그래픽판, 그 뒤는 지난 사진판 */}
+      <Sequence from={0} durationInFrames={s1.lines[3].from}>
+        <IntroMotion lines={s1.lines} />
+      </Sequence>
+      <Sequence from={s1.lines[3].from} durationInFrames={s3.from - s1.lines[3].from}>
+        <Sequence from={-s1.lines[3].from} layout="none">
+          <Intro lines={s1.lines} end={s3.from} />
+        </Sequence>
+      </Sequence>
       <Grain />
     </AbsoluteFill>
   );
