@@ -8,6 +8,7 @@
 |---|---|---|---|---|
 | H1 | 18세기 저택 "발베니 뉴 하우스"를 개조, 1892년 착공, 15개월 공사, 1893-05-01 첫 증류 | ✅ | 그대로 | [Wikipedia](https://en.wikipedia.org/wiki/Balvenie_distillery), [Aberdeenshire HER](https://her.aberdeenshire.gov.uk/Monument/MAB8579), [Undiscovered Scotland](https://www.undiscoveredscotland.co.uk/dufftown/balvenie/index.html) |
 | H2 | 첫 증류기는 중고. 라가불린(아일라)과 글렌 앨빈(인버네스)에서 가져옴 | ✅ | 그대로 | 위 출처들 |
+| H4 | 발베니는 윌리엄 그랜트가 글렌피딕의 성공 뒤 그 옆에 지은 두 번째 증류소 | ✅ | "이미 이 마을에서 글렌피딕을 운영하던 윌리엄 그랜트가 바로 옆에 두 번째 증류소를 짓습니다" — 글렌피딕 설립 연도는 장부에 없으니 말하지 않는다 | [The Scotsman](https://foodanddrink.scotsman.com/distilleries/distillery-of-the-week-balvenie/), [Wikipedia](https://en.wikipedia.org/wiki/Balvenie_distillery) |
 | H3 | 원래 이름은 "글렌 고든"으로 지을 예정이었고, 옆의 폐허가 된 성(발베니 성) 이름으로 바꿈 | ⚠️ | "처음엔 글렌 고든이라는 이름이 거론됐다고 합니다" 정도로 낮추거나 뺀다. 2차 출처만 있고 공식 출처는 못 찾음 | [The Scotsman](https://foodanddrink.scotsman.com/distilleries/distillery-of-the-week-balvenie/), [Sharp Magazine](https://sharpmagazine.com/tag/balvenie) |
 
 ## 데이비드 스튜어트
@@ -29,6 +30,7 @@
 | C1 | 공식 소개의 다섯 가지: 직접 키우는 보리, 플로어 몰팅, 구리 장인, 통 장인, 몰트 마스터 | ✅ | 그대로 | [William Grant & Sons — the most handcrafted](https://www.williamgrant.com/gb/stories/the-balvenie-the-most-handcrafted-of-single-malts/) |
 | C2 | 플로어 몰팅을 하는 몇 안 되는 스코틀랜드 증류소 | ✅ | 그대로 | 같음 |
 | C3 | 자체 몰팅이 필요한 몰트에서 차지하는 비율 | ⚠️ | 공식 수치가 없다. 2차 출처는 5~15%, 최근 출처 다수는 10~15%. "필요한 몰트의 일부, 많아야 열몇 퍼센트로 알려져 있습니다" | [Master of Malt](https://www.masterofmalt.com/blog/post/classic-whisky-balvenie-14-year-old-caribbean-cask/), [The Single Cask](https://www.thesinglecask.co.uk/blogs/distilleries/the-balvenie), [Whisky.com](https://www.whisky.com/whisky-database/distilleries/details/balvenie.html) |
+| C5 | 플로어 몰팅 공정: 보리를 물에 불려 바닥에 펼쳐 싹을 틔우고 사람이 뒤집어 준 뒤, 가마에서 열로 말린다. 탑 모양 지붕은 그 가마의 환기 지붕 | ❓ | 일반적인 공정 설명이지만 아직 출처를 읽지 않았다. 확인 전까지 대본 초안에만 두고 공개 전에 확인한다 | 후보: [Whiskipedia — Floor Maltings](https://whiskipedia.com/fundamentals/floor-maltings/) |
 | C4 | 보리 일부는 가족 농장(발베니 메인스)에서 재배 | ✅(일부) ❌(비율) | "보리 일부를 직접 키웁니다" | 같음 |
 
 ## 통 안의 화학
@@ -48,6 +50,7 @@
 | L1 | 12 더블우드·14 캐리비안 캐스크·21 포트우드는 공식 사이트에서 "cask finishes"로 묶임 | ✅ | [The Balvenie — our whisky range](https://thebalvenie.com/our-whisky-range) (검색 결과 기준, 자동 접속은 막힘) |
 | L2 | 12 더블우드: 첫 통 미국 참나무(전통 위스키 통) → 올로로소 셰리 통. 국내 40% | ✅ | [데일리샷](https://dailyshot.co/blog/balvenie-lineup-price-guide-5df9af87), [The Whisky Exchange](https://www.thewhiskyexchange.com/p/284/balvenie-12-year-old-doublewood) |
 | L3 | 14 캐리비안 캐스크: 서인도 제도 럼을 담았던 미국 참나무 통에서 마무리. 43% | ✅ | [Balvenie 공식 미국 몰](https://shop.us.thebalvenie.com/products/the-balvenie-caribbean-cask-14), 데일리샷 |
+| L6 | 공식 한국어 설명(주인이 공식 사이트에서 캡처, 2026-12-09). 12 더블우드: "셰리 피니시로 숙성하여 아름답고 달콤하고 균형 잡힌 위스키. 부드러운 꿀의 풍미와 시나몬이 풍부한 바닐라 스파이스의 향을 퍼트립니다." 14 캐리비안 캐스크: "트래디셔널 위스키 오크통에서 14년 동안 숙성시킨 후 캐리비안 럼을 숙성했던 오크통에서 추가 숙성을 합니다." 21 포트우드: "포트 우드 피니시로 숙성하여 놀랍도록 부드럽고 세련된 위스키입니다. 크림 같은 과일 및 부드러운 꿀과 향신료의 풍미를 자랑합니다." | ✅ | 발베니 공식 사이트 한국어 라인업 페이지 |
 | L4 | 21 포트우드: 버번 통 숙성 뒤 포트 파이프(포트 와인 통)에서 마무리. 영국 표준 40%, 시장·판본마다 다름(면세 47.6% 판도 있음) | ✅(통) ⚠️(도수) | [Whisky Magazine](https://www.whiskymag.com/tastings/the-balvenie-21-years-old-portwood-finish/), [Malt and Oak](https://maltandoak.com/comparing-the-two-versions-of-the-21-year-old-balvenie-portwood/) |
 | L5 | 2026-08-19~11-17 데일리샷 위스키 판매 1위는 12 더블우드 | ✅(한 판매처) | 데일리샷 |
 
@@ -75,13 +78,14 @@
 ### 21년 포트우드
 | | 공식 | 리뷰처들에서 겹침 | **대본에 쓸 단어** |
 |---|---|---|---|
-| 향 | ❌ 현행 공식 노트를 못 찾음 | 말린 과일, 꿀, 윤 낸 나무 | **말린 과일, 꿀, 윤 낸 나무** |
-| 맛 | ❌ | 붉은 과일, 꿀, 비단 같은 질감 | **붉은 과일, 꿀, 부드러운 질감** |
-| 여운 | ❌ | 길고 부드러움, 견과, 옅은 오크 | **길고 부드러운 견과와 오크** |
+| 향 | 공식(L6): 크림 같은 과일, 부드러운 꿀, 향신료(향·맛 구분 없음) | 말린 과일, 꿀, 윤 낸 나무 | **말린 과일, 꿀, 윤 낸 나무** |
+| 맛 | (위와 같음) | 붉은 과일, 꿀, 비단 같은 질감 | **붉은 과일, 꿀, 부드러운 질감** |
+| 여운 | (공식 언급 없음) | 길고 부드러움, 견과, 옅은 오크 | **길고 부드러운 견과와 오크** |
 - 판본(40% / 47.6%)마다 맛이 다르다는 지적이 있다. 대본에서는 판본을 특정하지 않는다.
 - 근거: [Whisky Magazine](https://www.whiskymag.com/tastings/the-balvenie-21-years-old-portwood-finish/), [Scotch Noob](https://scotchnoob.com/2022/08/01/the-balvenie-21-year-portwood/), [Malt and Oak](https://maltandoak.com/comparing-the-two-versions-of-the-21-year-old-balvenie-portwood/), [Whiskey Apostle](https://whiskeyapostle.com/2013/11/balvenie-21-year-portwood/)
 
 ## 남은 것
 - 데이비드 스튜어트 사진의 공개 라이선스: 화면 자료 수집(4단계)에서 찾는다.
 - K5(두 번째 통의 향이 옮겨 오는 원리)의 화학 1차 출처: 찾으면 ⚠️를 올리고, 못 찾으면 "설명합니다" 표현으로 둔다.
-- 21년 포트우드의 현행 공식 노트: 공식 사이트 접속이 막혀 못 읽었다. 주인이 공식 페이지를 직접 열어 확인해 주면 반영한다.
+- 첫 번째 통이 "버번을 담았던 미국 참나무 통"이라는 연결: 공식은 "트래디셔널 위스키 오크통"이라고만 쓴다(L6). 대본에서는 "흔히 ~를 말합니다"로 단정하지 않는다.
+- C5(플로어 몰팅 공정과 탑 지붕): 공개 전에 출처를 읽는다.
