@@ -32,6 +32,7 @@
 | `ep01/kiln-floor.jpg` | [Wikimedia Commons — Kiln floor at Tuckers Maltings - geograph.org.uk - 2135828](https://commons.wikimedia.org/wiki/File:Kiln_floor_at_Tuckers_Maltings_-_geograph.org.uk_-_2135828.jpg), 사진 David Hawgood | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0) | 출처 표기·동일 조건. 변경: 잘라냄 |
 | `ep01/coppersmith.jpg` | [Wikimedia Commons — Coppersmith at work in Baščaršija (6086857358)](https://commons.wikimedia.org/wiki/File:Coppersmith_at_work_in_Ba%C5%A1%C4%8Dar%C5%A1ija_(6086857358).jpg), 사진 Jennifer Boyer from Fredrick, Maryland, USA | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) | 출처 표기. 변경: 잘라냄 |
 | `ep01/cooperage.jpg` | [Wikimedia Commons — Constructing an oak wine barrel at French cooperage](https://commons.wikimedia.org/wiki/File:Constructing_an_oak_wine_barrel_at_French_cooperage.jpg), 사진 BillBl | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) | 출처 표기. 변경: 잘라냄 |
+| `ep01/sprouting-barley.jpg` | [Wikimedia Commons — 2019-05-04 Sprouting Barley Grain](https://commons.wikimedia.org/wiki/File:2019-05-04_Sprouting_Barley_Grain.jpg), 사진 Charlie Marshall | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) | 출처 표기. 변경: 잘라냄 |
 
 Mixkit의 **Restricted** License 클립(예: 17370, 20818)은 비상업용 전용이라 쓰지 않는다. 클립마다 다운로드 페이지에서 라이선스를 확인한다.
 

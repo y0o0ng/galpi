@@ -4,7 +4,7 @@ import React from 'react';
 import { AbsoluteFill, Audio, Img, Sequence, interpolate, staticFile, useCurrentFrame } from 'remotion';
 import { display, serif } from '../style';
 import { mix, pen, r } from '../parts/board';
-import { AMBER, ChapterCard, DARK, FullPhoto, PAPER, RedOutline, RedTag } from '../parts/grammar';
+import { AMBER, ChapterCard, DARK, FullPhoto, PAPER, Outline, NameTag } from '../parts/grammar';
 import { LINES } from './timeline';
 
 const W = 1920;
@@ -58,8 +58,10 @@ export const Section4: React.FC<{ withVoice?: boolean }> = ({ withVoice = true }
   const f = useCurrentFrame() + SECTION4_FROM;
 
   const splitA = L(1).from - 6;
-  const expandA = L(6).from + 18;
+  const expandA = L(6).from - 8;
   const floorA = L(7).from - 4;
+  const floorPunch = L(7).from + 90;
+  const sproutA = L(8).from - 4;
   const turnA = L(8).from + 100;
   const kilnA = L(9).from - 4;
   const pagodaA = L(9).from + 120;
@@ -67,25 +69,48 @@ export const Section4: React.FC<{ withVoice?: boolean }> = ({ withVoice = true }
   const split2A = L(11).from - 6;
   // 탑 지붕: 외곽선이 있는 동안은 거의 멈추고, 그 뒤 물러나 증류소 전체를 보여 준다
   const pagodaZ = mix(1.6, 1.66, interpolate(f, [pagodaA, quoteA], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })) * mix(1, 0.75, r(f, quoteA, split2A));
-  const finalGrow = r(f, L(13).from + 10, L(13).to + 10);
+  const expA = L(12).from + 40;
+  const finalGrow = r(f, L(13).from - 6, L(13).from + 30);
 
-  const open = CRAFTS.map((c) => (f >= split2A ? 1 : r(f, L(c.line).from - 4, L(c.line).from + 12)));
+  const open = CRAFTS.map((c, i) => (f >= split2A ? r(f, split2A + i * 5, split2A + i * 5 + 12) : r(f, L(c.line).from - 4, L(c.line).from + 12)));
   const dim1 = CRAFTS.map(() => 0);
-  const dim2 = CRAFTS.map((_, i) => (i === 4 ? 0 : r(f, L(12).from + 10, L(12).from + 60)));
+  const dim2 = CRAFTS.map((_, i) => (i === 4 ? 0 : r(f, L(11).from + 70, L(11).from + 100)));
 
   return (
     <AbsoluteFill style={{ background: DARK }}>
       {/* 1) 장 제목 */}
-      <ChapterCard f={f} a={SECTION4_FROM} out={splitA + 10} kicker="FIVE RARE CRAFTS" title="다섯 가지 기술" />
+      <ChapterCard f={f} a={SECTION4_FROM} out={L(0).from + 95} kicker="FIVE RARE CRAFTS" title="다섯 가지 기술" />
+      {/* 소개 문장의 남은 시간: 다섯 사진이 빠르게 한 번씩 스친다 */}
+      {f >= L(0).from + 82 && f < splitA + 6 && (() => {
+        const a = L(0).from + 82;
+        const seg = (splitA + 6 - a) / CRAFTS.length;
+        const k = Math.min(CRAFTS.length - 1, Math.floor((f - a) / seg));
+        const c = CRAFTS[k];
+        return (
+          <AbsoluteFill style={{ opacity: r(f, a, a + 8) * (1 - r(f, splitA - 2, splitA + 6)) }}>
+            <FullPhoto src={c.src} f={f} a={a + k * seg} b={a + (k + 1) * seg} z={[1.18, 1.08]} pos={c.pos} />
+          </AbsoluteFill>
+        );
+      })()}
 
       {/* 2) 다섯 칸이 한 칸씩 채워지고, 몰트 장인 칸이 화면을 채운다 */}
       {f >= splitA && f < floorA + 14 && <Panels f={f} open={open} dim={dim1} grow={{ i: 1, t: r(f, expandA, expandA + 34) }} />}
 
       {/* 3) 몰팅 플로어: 꽉 찬 사진 + 이름표 */}
-      {f >= floorA && f < turnA + 14 && (
+      {f >= floorA && f < sproutA + 14 && (
         <AbsoluteFill style={{ opacity: r(f, floorA, floorA + 14) }}>
-          <FullPhoto src="malting-floor.jpg" f={f} a={floorA} b={turnA + 14} z={[1.02, 1.14]} origin="50% 70%" />
-          <RedTag f={f} at={L(7).from + 40} out={turnA + 4} text="MALTING FLOOR" sub="몰팅 플로어 · 보리를 펼쳐 싹을 틔운다" x={110} y={110} />
+          {f < floorPunch
+            ? <FullPhoto src="malting-floor.jpg" f={f} a={floorA} b={floorPunch} z={[1.02, 1.1]} origin="50% 70%" />
+            : <FullPhoto src="malting-floor.jpg" f={f} a={floorPunch} b={sproutA + 14} z={[1.5, 1.58]} origin="45% 82%" />}
+          <NameTag f={f} at={L(7).from + 30} out={floorPunch + 2} text="MALTING FLOOR" sub="몰팅 플로어 · 보리를 펼쳐 싹을 틔운다" x={110} y={110} />
+        </AbsoluteFill>
+      )}
+
+      {/* 3b) 싹 틔우기: 싹 난 보리 낟알 */}
+      {f >= sproutA && f < turnA + 14 && (
+        <AbsoluteFill style={{ opacity: r(f, sproutA, sproutA + 10) }}>
+          <FullPhoto src="sprouting-barley.jpg" f={f} a={sproutA} b={turnA + 14} z={[1.25, 1.05]} origin="50% 40%" />
+          <NameTag f={f} at={sproutA + 16} out={turnA + 4} text="GERMINATION" sub="싹 틔우기" x={110} y={110} />
         </AbsoluteFill>
       )}
 
@@ -111,13 +136,13 @@ export const Section4: React.FC<{ withVoice?: boolean }> = ({ withVoice = true }
       {f >= kilnA && f < split2A + 14 && (
         <AbsoluteFill style={{ opacity: r(f, kilnA, kilnA + 12) }}>
           <FullPhoto src="kiln-floor.jpg" f={f} a={kilnA} b={pagodaA + 10} z={[1.15, 1.02]} />
-          <RedTag f={f} at={L(9).from + 30} out={pagodaA} text="KILN" sub="가마 · 무연탄과 피트로 말린다" x={110} y={110} />
+          <NameTag f={f} at={L(9).from + 30} out={pagodaA} text="KILN" sub="가마 · 무연탄과 피트로 말린다" x={110} y={110} />
           {f >= pagodaA && (
             <AbsoluteFill style={{ opacity: r(f, pagodaA, pagodaA + 12) }}>
               <FullPhoto src="balvenie-distillery.jpg" f={f} a={pagodaA} b={pagodaA + 1} z={[pagodaZ, pagodaZ]} origin="29% 45%"
                 filter={`brightness(${1 - 0.45 * (r(f, pagodaA + 20, pagodaA + 40) - r(f, quoteA, quoteA + 24))})`} />
               <AbsoluteFill style={{ opacity: 1 - r(f, quoteA, quoteA + 16) }}>
-              <RedOutline f={f} a={pagodaA + 24} b={pagodaA + 56}
+              <Outline f={f} a={pagodaA + 24} b={pagodaA + 56}
                 d="M 515 395 L 560 352 L 605 395 L 625 450 L 705 615 L 660 655 L 455 655 L 410 615 L 495 450 Z" />
               </AbsoluteFill>
               <AbsoluteFill style={{ background: 'linear-gradient(180deg, rgba(23,18,14,0) 55%, rgba(23,18,14,0.75) 100%)', opacity: r(f, quoteA, quoteA + 20) }} />
@@ -132,10 +157,31 @@ export const Section4: React.FC<{ withVoice?: boolean }> = ({ withVoice = true }
 
       {/* 7) 다시 다섯 칸, 다섯 번째(몰트 마스터)만 남아 화면을 채운다 */}
       {f >= split2A && (
-        <AbsoluteFill style={{ opacity: r(f, split2A, split2A + 14) }}>
+        <AbsoluteFill style={{ transform: `scale(${mix(1, 1.08, r(f, L(13).from + 30, L(13).to + 30))})` }}>
           <Panels f={f} open={open} dim={dim2} grow={{ i: 4, t: finalGrow, center: true }} />
         </AbsoluteFill>
       )}
+
+      {/* 8) "한 사람의 실험": 버번 캐스크에서 셰리 캐스크로 위스키가 옮겨 간다(도입부 그림 재사용) */}
+      {f >= expA && f < L(13).from + 4 && (() => {
+        const o = r(f, expA, expA + 12) * (1 - r(f, L(13).from - 12, L(13).from + 4));
+        const flow = r(f, expA + 40, expA + 110);
+        return (
+          <AbsoluteFill style={{ background: '#EDE3CC', opacity: o }}>
+            <Img src={staticFile(`${M}/ai/wash.png`)} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.5, mixBlendMode: 'multiply' }} />
+            <div style={{ position: 'absolute', inset: 0, transform: `scale(${mix(1.06, 1.0, r(f, expA, L(13).from))})` }}>
+              <Img src={staticFile(`${M}/ai/cask-bourbon.png`)} style={{ position: 'absolute', left: 170, top: 300, width: 680 }} />
+              <Img src={staticFile(`${M}/ai/cask-sherry.png`)} style={{ position: 'absolute', left: 1070, top: 300, width: 680 }} />
+              <svg width={W} height={H} style={{ position: 'absolute', inset: 0 }}>
+                <path d="M 700 470 C 860 300, 1060 300, 1200 450" fill="none" stroke={AMBER} strokeWidth={10} strokeLinecap="round" pathLength={1} strokeDasharray={`${flow} 1`} />
+                <path d="M 1166 418 L 1204 456 L 1150 464" fill="none" stroke={AMBER} strokeWidth={10} strokeLinecap="round" strokeLinejoin="round" opacity={r(f, expA + 106, expA + 112)} />
+              </svg>
+              <div style={{ position: 'absolute', left: 0, right: 0, top: 120, textAlign: 'center', fontFamily: pen, fontSize: 110, color: '#2A211B',
+                clipPath: `inset(-20% ${100 - r(f, expA + 20, expA + 50) * 100}% -20% 0)` }}>한 사람의 실험</div>
+            </div>
+          </AbsoluteFill>
+        );
+      })()}
 
       {withVoice && S4.map((l) => (
         <Sequence key={l.n} from={l.from - SECTION4_FROM} durationInFrames={l.to - l.from + 2}>

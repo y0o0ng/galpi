@@ -9,7 +9,7 @@ const M = 'media/ep01';
 export const DARK = '#17120E';
 export const PAPER = '#EDE3CC';
 export const AMBER = '#E2A85A';
-export const RED = '#B23A26';
+export const INK = '#2A211B';
 
 /** 꽉 찬 사진. 늘 천천히 움직인다. */
 export const FullPhoto: React.FC<{ src: string; f: number; a: number; b: number; z?: [number, number]; x?: [number, number]; origin?: string; filter?: string; pos?: string }> = ({
@@ -24,12 +24,12 @@ export const FullPhoto: React.FC<{ src: string; f: number; a: number; b: number;
   );
 };
 
-/** 사진 위 작은 빨간 이름표(Vox식 인물·장소 소개). */
-export const RedTag: React.FC<{ f: number; at: number; out: number; text: string; sub?: string; x: number; y: number }> = ({ f, at, out, text, sub, x, y }) => {
+/** 사진 위 작은 이름표(인물·장소 소개). */
+export const NameTag: React.FC<{ f: number; at: number; out: number; text: string; sub?: string; x: number; y: number }> = ({ f, at, out, text, sub, x, y }) => {
   const p = r(f, at, at + 14) * (1 - r(f, out - 10, out));
   return (
     <div style={{ position: 'absolute', left: x, top: y, opacity: p }}>
-      <div style={{ display: 'inline-block', background: RED, color: '#FFF4E6', fontFamily: sans, fontWeight: 500, fontSize: 40, letterSpacing: 3, padding: '6px 16px',
+      <div style={{ display: 'inline-block', background: 'rgba(237,227,204,0.95)', color: INK, fontFamily: sans, fontWeight: 500, fontSize: 40, letterSpacing: 3, padding: '6px 16px', borderRadius: 10,
         clipPath: `inset(0 ${100 - r(f, at, at + 14) * 100}% 0 0)` }}>{text}</div>
       {sub && <div style={{ marginTop: 6, fontFamily: sans, fontWeight: 500, fontSize: 30, color: '#FFF4E6', textShadow: '0 2px 10px rgba(0,0,0,0.8)', opacity: r(f, at + 10, at + 22) }}>{sub}</div>}
     </div>
@@ -54,15 +54,15 @@ export const QuoteCard: React.FC<{ f: number; a: number; out: number; words: str
   );
 };
 
-/** 사진 속 대상을 따라 그리는 빨간 외곽선(닫힌 경로, 흔들림). */
-export const RedOutline: React.FC<{ f: number; a: number; b: number; d: string; width?: number }> = ({ f, a, b, d, width = 7 }) => (
+/** 사진 속 대상을 따라 그리는 호박색 외곽선(닫힌 경로, 흔들림). */
+export const Outline: React.FC<{ f: number; a: number; b: number; d: string; width?: number }> = ({ f, a, b, d, width = 7 }) => (
   <svg width={1920} height={1080} style={{ position: 'absolute', inset: 0 }}>
-    <filter id="redWob">
+    <filter id="outlineWob">
       <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves={2} seed={Math.floor(f / 3) % 6} />
       <feDisplacementMap in="SourceGraphic" scale={6} />
     </filter>
-    <path d={d} fill="none" stroke={RED} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" pathLength={1}
-      strokeDasharray={`${r(f, a, b)} 1`} filter="url(#redWob)" />
+    <path d={d} fill="none" stroke={AMBER} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" pathLength={1}
+      strokeDasharray={`${r(f, a, b)} 1`} filter="url(#outlineWob)" />
   </svg>
 );
 

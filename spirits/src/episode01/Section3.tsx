@@ -6,9 +6,7 @@ import { AbsoluteFill, Audio, Img, Sequence, staticFile, useCurrentFrame } from 
 import { geoMercator, geoPath } from 'd3-geo';
 import britain from '../data/britain.json';
 import { sans } from '../style';
-import { Hand, PrintCard, Tag, Wobble, camera, mix, pen, r, type Print } from '../parts/board';
-import { DARK, FullPhoto, RedOutline, RedTag } from '../parts/grammar';
-import { display } from '../style';
+import { Hand, PrintCard, Tag, Wobble, camera, mix, r, type Print } from '../parts/board';
 import { LINES } from './timeline';
 
 const W = 1920;
@@ -189,49 +187,8 @@ export const Section3: React.FC<{ withVoice?: boolean }> = ({ withVoice = true }
       <Tag f={f} at={L(0).from + 100} out={L(1).from + 2} big="DUFFTOWN" small="스코틀랜드 북동쪽, 스페이사이드" />
       <Tag f={f} at={L(1).from + 34} out={L(1).from + 145} big="GLENFIDDICH" small="윌리엄 그랜트의 첫 번째 증류소" />
       <Tag f={f} at={L(2).from + 22} out={L(3).from + 2} big="THE BALVENIE" small="두 번째 증류소" top />
-
-
-      {/* 보드에서 잠시 벗어나는 대목(같은 문법이 길게 이어지지 않게) */}
-      {/* 옛 저택: 발베니 사진이 꽉 찬 세피아로 */}
-      {f >= L(3).from - 6 && f < L(4).from + 14 && (
-        <AbsoluteFill style={{ opacity: r(f, L(3).from - 6, L(3).from + 10) }}>
-          <FullPhoto src="balvenie-distillery.jpg" f={f} a={L(3).from - 6} b={L(4).from + 14} z={[1.35, 1.12]} origin="60% 55%"
-            filter={`sepia(${r(f, L(3).from + 10, L(3).from + 70) * 0.9}) contrast(1.05)`} />
-          <RedTag f={f} at={L(3).from + 60} out={L(4).from + 6} text="BALVENIE NEW HOUSE" sub="18세기에 지은 저택" x={110} y={760} />
-        </AbsoluteFill>
-      )}
-      {/* 연표: 넘어가는 달력 */}
-      {f >= L(4).from - 4 && f < L(5).from + 14 && (() => {
-        const a = L(4).from - 4;
-        const flip = r(f, L(4).from + 70, L(4).from + 150);
-        const n = flip === 0 ? 0 : Math.max(1, Math.min(15, Math.ceil(flip * 15)));
-        // 착공 월은 확인되지 않았으므로 달 이름 대신 지난 개월 수만 넘긴다
-        const done = n === 15;
-        const head = flip === 0 ? '1892' : done ? '1893' : '공사 중';
-        const sub = f - Math.floor(f / 4) * 4;
-        const tilt = flip > 0 && flip < 1 ? (sub / 4) * 40 : 0;
-        return (
-          <AbsoluteFill style={{ background: DARK, opacity: r(f, a, a + 12) * (1 - r(f, L(5).from, L(5).from + 14)), alignItems: 'center', justifyContent: 'center' }}>
-            <div style={{ position: 'relative', width: 640, height: 640, background: '#F3EBDA', borderRadius: 14, boxShadow: '0 30px 80px rgba(0,0,0,0.6)',
-              transform: `perspective(1600px) rotateX(${tilt}deg)`, transformOrigin: '50% 0%' }}>
-              <div style={{ height: 110, background: '#8A2E1E', borderRadius: '14px 14px 0 0', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontFamily: display, fontWeight: 700, fontSize: 70, color: '#F3EBDA', letterSpacing: 8 }}>{head}</div>
-              <div style={{ textAlign: 'center', fontFamily: display, fontWeight: 700, fontSize: done ? 300 : flip === 0 ? 220 : 330, lineHeight: 1.25, color: '#2A211B', marginTop: 10 }}>{done ? '5·1' : flip === 0 ? '착공' : n}</div>
-              <div style={{ textAlign: 'center', fontFamily: pen, fontSize: 72, color: '#8A2E1E', marginTop: -10 }}>{flip === 0 ? '공사 시작' : done ? '첫 증류' : '개월'}</div>
-            </div>
-          </AbsoluteFill>
-        );
-      })()}
-      {/* 증류기: 어두운 바탕, 한 대만 빨간 외곽선 */}
-      {f >= L(5).from - 4 && f < L(6).from + 14 && (
-        <AbsoluteFill style={{ opacity: r(f, L(5).from - 4, L(5).from + 10) * (1 - r(f, L(6).from - 6, L(6).from + 12)) }}>
-          <FullPhoto src="stills.jpg" f={f} a={L(5).from - 4} b={L(6).from + 14} z={[1.0, 1.08]} origin="20% 80%"
-            filter={`brightness(${1 - 0.5 * r(f, L(5).from + 20, L(5).from + 50)})`} />
-          <RedOutline f={f} a={L(5).from + 40} b={L(5).from + 80}
-            d="M 290 560 C 270 470, 340 420, 370 380 L 390 300 C 420 260, 460 270, 470 300 L 485 380 C 520 430, 600 480, 580 600 C 640 680, 660 860, 600 1000 L 180 1000 C 120 860, 160 680, 290 560 Z" />
-          <RedTag f={f} at={L(5).from + 60} out={L(6).from - 4} text="STILL" sub="증류기 · 증류소의 심장" x={1180} y={760} />
-        </AbsoluteFill>
-      )}
+      <Tag f={f} at={L(3).from + 36} out={L(3).from + 150} big="BALVENIE NEW HOUSE" small="18세기에 지은 저택" />
+      <Tag f={f} at={L(5).from + 30} out={L(6).from - 14} big="STILL" small="증류기 · 증류소의 심장" />
 
       <AbsoluteFill style={{ background: `rgba(34,18,6,${0.6 * (1 - undim)})`, pointerEvents: 'none' }} />
       <AbsoluteFill style={{ pointerEvents: 'none', background: 'radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 55%, rgba(40,22,8,0.35) 100%)' }} />
