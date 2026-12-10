@@ -42,7 +42,7 @@
 | 단계 | 하는 일 | 결과물 |
 |---|---|---|
 | ① 소스 | 장면 명세(중심인자, 배경, 공통 빛·팔레트, 중심인자의 깊이 층)로 배경 플레이트와 투명 배경 중심인자를 생성한다. 요청 사진이면 그대로 받는다 | `background.png`, `hero.png`, 출처 메타(테마, AI 생성 여부) |
-| ② 분석 | 4×6px 작은 칸마다 라벨을 단다: 색, 밝기(값 + 5단계: 암부·저·중·고·하이라이트), 깊이(값 + 3단계: 원경·중경·근경), 하이라이트 점수(주변보다 튀게 밝은 정도), 광원 덩어리, 윤곽 세기·방향. 밝기 단계는 사진마다 분위로, 깊이 단계는 히스토그램 골짜기로 나눈다 | `labels.npz` + 확인용 그림 |
+| ② 분석 | 4×6px 작은 칸마다 라벨을 단다: 색, 밝기(값 + 5단계: 암부·저·중·고·하이라이트), 깊이(값 + 3단계: 원경·중경·근경), 하이라이트 점수(주변보다 튀게 밝은 정도), 광원 덩어리, 윤곽 세기·방향. 밝기 0~3단계는 사진마다 사분위로 나누고 4단계(하이라이트)는 주변보다 튀게 밝은 칸에만 준다. 깊이 단계는 multi-Otsu(클래스 간 분산 최대 → 히스토그램 골짜기)로 나눈다. 광원은 아주 밝은 칸이 40칸 이상 뭉친 덩어리다. 중심인자는 배치 전이라 픽셀 단위 지도(밝기·하이라이트·윤곽·알파, 실루엣 윤곽 포함)만 만든다 | `labels.npz`, `labels-background.png`, `labels-hero.png` |
 | ③ 장면 구성 | 깊이 층을 나누고 층마다 글자 칸 크기를 정해 작은 칸을 묶는다. 중심인자 층을 지정 깊이에 끼우고 구도 규칙으로 위치·크기를 정한다. 모든 칸에 중심인자까지의 거리를 둔다. 빛 목록(광원, 반짝이)을 만들고 빛마다 고유한 세기·주기·위상을 준다 | 층들 + 빛 목록 |
 | ④ 타임라인 | 시각 t의 쌓임 진행, 빛 점화, 카메라 위치, 중심인자 움직임을 계산한다. 구간: 암전 → 중심인자 윤곽 → 바깥으로 쌓임(~10초) → 빛 점화 → 살아있는 장면 → 흩어짐 → 루프 | 프레임별 파라미터 |
 | ⑤ 셰이딩 | 칸마다 글자와 색을 정한다. 밝기 라벨로 글자 계열, 국소 대비로 밀도(고른 면은 듬성하게), 깊이로 공기 원근(원경은 작고 옅고 어둡게), 윤곽은 방향 글자, 빛은 HDR 네온 | 층별 (글자, 색) 격자 |
@@ -53,11 +53,12 @@
 - **룩은 프리셋 파일이 정한다.** 글자 세트, 층별 칸 크기, 번짐 세기, 타임라인 구간 같은 값이다. 튜닝은 코드가 아니라 프리셋을 고친다.
 - **①~③ 결과는 저장해 재사용한다.** 룩을 튜닝할 때 생성·깊이 추정을 다시 돌리지 않는다.
 - **장면 명세**: `scenes/<이름>.json`(커밋). `hero`(subject·view·depth·motion), `background`, `light`, `palette`. 결과는 `work/<이름>/`(gitignore)에 `background.png`·`hero.png`·`source.json`(프롬프트·모델·생성 시각·AI 생성 여부)이고, 있으면 다시 생성하지 않는다(`--force`로 강제). 배경 프롬프트는 중심인자 자리를 비워 두게 한다.
-- **역할별 파일**: `source.py`(구현됨), `analyze.py`, `scene.py`, `timeline.py`, `shade.py`, `raster.py`, `post.py`, `encode.py`, 그리고 전체를 한 줄로 돌리는 `make.py`. 현재 `render.py`는 ⑤~⑦의 원형이고, 옮기면서 하드코딩(수평선, 해 위치)을 버린다.
+- **역할별 파일**: `source.py`·`analyze.py`(구현됨), `analyze.py`, `scene.py`, `timeline.py`, `shade.py`, `raster.py`, `post.py`, `encode.py`, 그리고 전체를 한 줄로 돌리는 `make.py`. 현재 `render.py`는 ⑤~⑦의 원형이고, 옮기면서 하드코딩(수평선, 해 위치)을 버린다.
 
 ## 의존성
 
-- Python venv(`.venv/`, gitignore): `numpy`, `Pillow`. 분석 단계에서 `onnxruntime`을 더한다.
+- Python venv(`.venv/`, gitignore): `numpy`, `Pillow`, `onnxruntime`(1.32.0).
+- 깊이 모델 파일: `models/depth-anything-v2-small-fp16.onnx`(gitignore, 49.6MB, sha256 `2df6223f206b5164e21f664ace61dabeb9bb6a49b8b5a3e00510b4807d0f5b04`). 받는 곳: `https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_fp16.onnx`.
 - 깊이 추정: Depth Anything V2 **Small**만 쓴다. GitHub README 원문: "Depth-Anything-V2-Small model is under the Apache-2.0 license. Depth-Anything-V2-Base/Large/Giant models are under the CC-BY-NC-4.0 license." 수익 채널이므로 Base 이상은 쓰지 않는다. ONNX는 `onnx-community/depth-anything-v2-small`(apache-2.0).
 - 이미지 생성: OpenAI, 키는 저장소 루트 `.env`의 `OPENAI_API_KEY`. 배경 플레이트는 `gpt-image-2`, **투명 배경 중심인자는 `gpt-image-2.6-flare`**다. 2026-12-10 실측: `gpt-image-2`는 `background: transparent`를 400으로 거절("Transparent background is not supported for this model."), `gpt-image-1`은 계정에 없음, `gpt-image-2.6-sunburst`는 요청을 받지만 배경까지 그리고 알파를 196~250으로 고르게 깔아 쓸 수 없음, `gpt-image-2.6-flare`는 배경 알파 0·대상 알파 253으로 실제 투명. 실존 인물·브랜드·장소는 생성하지 않고, YouTube 게시 때 AI 생성 표시를 확인한다.
 - 요청 사진에 실제 인물이 있으면 본인이거나 동의받은 사진만 받는다.
