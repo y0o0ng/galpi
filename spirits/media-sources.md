@@ -24,3 +24,13 @@
 | `ep01/dufftown-clock.jpg` | [Wikimedia Commons — Dufftown clock tower](https://commons.wikimedia.org/wiki/File:Dufftown_clock_tower.jpg), 사진 Karora | 퍼블릭 도메인 | 조건 없음(표기는 예의로 함). 변경: 색 보정, 잘라 확대 |
 
 Mixkit의 **Restricted** License 클립(예: 17370, 20818)은 비상업용 전용이라 쓰지 않는다. 클립마다 다운로드 페이지에서 라이선스를 확인한다.
+
+## AI 생성 그림 (2026-12-10 시험)
+
+OpenAI `gpt-image-2`로 만든 일반 장면이다. 실제 브랜드·장소·인물은 생성하지 않는다. YouTube 게시 때 AI 생성 표시 대상인지 확인한다.
+
+| 파일 | 내용 | 변경 |
+|---|---|---|
+| `public/media/ep01/ai/warehouse.png` | 숙성고 안, 누운 캐스크 줄(스케치북 펜·수채) | 잉크 선 층(`-ink.png`)을 따로 뽑음 |
+| `public/media/ep01/ai/cask-bourbon.png` | 누운 버번 배럴 | 배경 제거, 잉크 선 층 |
+| `public/media/ep01/ai/cask-sherry.png` | 누운 셰리 벗 | 배경 제거, 잉크 선 층 |
