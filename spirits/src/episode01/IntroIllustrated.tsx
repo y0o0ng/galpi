@@ -22,6 +22,9 @@ const AI = 'media/ep01/ai';
 const L = (n: number) => LINES[n - 1];
 export const INTRO_ILLUSTRATED_FRAMES = L(7).to + 40;
 
+// 1은 세로로 길게(주인 지시: 좁고 길게)
+const ONE_TF = 'translate(380 960) scale(0.92 1.36) translate(-380 -960)';
+
 const r = (f: number, a: number, b: number) =>
   interpolate(f, [a, b], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease });
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -36,7 +39,8 @@ const BOTTLE_D = `M ${outline.points.map(([x, y]) => `${(BX + x * BW).toFixed(1)
 type Box = { x: number; y: number; w: number; h: number };
 const LW = 1230;
 const LH = 1717;
-const ON_BOTTLE: Box = { x: W / 2 - 150, y: BOT.top + 0.47 * BOT.h, w: 300, h: (300 * LH) / LW };
+// 몸통(병 높이 0.46~0.94, 폭은 병 폭의 0.9 이상) 가운데에 맞춘다
+const ON_BOTTLE: Box = { x: W / 2 - 130, y: BOT.top + 0.70 * BOT.h - 182, w: 260, h: (260 * LH) / LW };
 const FLAT: Box = { x: W / 2 - (960 * LW) / LH / 2, y: 60, w: (960 * LW) / LH, h: 960 };
 const zoomBox = (k: number, fx: number, fy: number): Box => ({ x: W / 2 - fx * k, y: H / 2 - fy * k, w: LW * k, h: LH * k });
 const WORD = zoomBox(1.3, 615, 830);
@@ -80,7 +84,8 @@ export const IntroIllustrated: React.FC = () => {
   const oneFill = r(f, 120, 185);
   const head = r(f, 150, 180) * (1 - r(f, L(1).to - 70, L(1).to - 52));
   const flipA = L(1).to - 50;
-  const flip = r(f, flipA, flipA + 26);
+  const flip = r(f, flipA, flipA + 40);
+  const toCenter = r(f, L(1).to - 80, L(1).to - 52); // 1이 가운데로 온 뒤 돈다
   const peelA = L(2).from + 12;
   const peel = r(f, peelA, peelA + 55);
   const botExit = r(f, peelA + 8, peelA + 60);
@@ -89,7 +94,7 @@ export const IntroIllustrated: React.FC = () => {
   const wordB = L(2).to - 20;
   const castA = L(3).from + 10;
   const rollA = L(3).from + 70;
-  const rollB = rollA + 60;
+  const rollB = rollA + 95;
   const whInk = r(f, rollA + 10, rollA + 60);
   const whWash = r(f, rollA + 40, rollA + 110);
   const card = r(f, L(3).from + 175, L(3).from + 200) * (1 - r(f, L(4).from - 10, L(4).from + 10));
@@ -108,7 +113,7 @@ export const IntroIllustrated: React.FC = () => {
   const zoom = r(f, toMapB + 20, INTRO_ILLUSTRATED_FRAMES);
 
   // 바(병 장면의 배경): 1을 그릴 때 선만 옅게, 병이 나오며 색이 번지고, 라벨이 커지면 물러난다
-  const barInk = r(f, 10, 120) * 0.45 + r(f, flipA, flipA + 20) * 0.55;
+  const barInk = r(f, flipA + 10, flipA + 45);
   const barWash = Math.max(r(f, flipA + 5, flipA + 70) * (1 - r(f, rollA, rollA + 40)), backWash * (1 - r(f, toMapA, toMapA + 25)));
   const barShow = f < rollA + 45 || (f > L(6).from && f < toMapA + 30);
   const barBlur = r(f, peelA, peelA + 50) * (1 - r(f, L(6).from, L(6).from + 30));
@@ -129,12 +134,12 @@ export const IntroIllustrated: React.FC = () => {
     const sy = CASKS.y + ic.y * k;
     const s0 = (ic.len * k * 1.25) / to.w;
     const cx = mix(sx, to.x + to.w / 2, roll);
-    const cy = mix(sy, to.y + to.h / 2, roll) - Math.sin(roll * Math.PI) * 120;
+    const cy = mix(sy, to.y + to.h / 2, roll) - Math.sin(roll * Math.PI) * 30;
     const s = mix(s0, 1, roll);
     // 가운데로 모여 사라질 때
     const gx = mix(cx, W / 2, conv);
     const gy = mix(cy, H / 2 + 60, conv);
-    return { x: gx, y: gy, s: s * (1 - 0.7 * conv), rot: (1 - roll) * -360 * turns, op: 1 - r(f, L(6).from - 5, L(6).from + 30) };
+    return { x: gx, y: gy, s: s * (1 - 0.7 * conv), rot: (1 - roll) * -25 * turns, op: 1 - r(f, L(6).from - 5, L(6).from + 30) };
   };
   const p1 = caskPose(ICON1, CASK1, 1);
   const p2 = caskPose(ICON2, CASK2, 1.3);
@@ -191,11 +196,12 @@ export const IntroIllustrated: React.FC = () => {
 
       {/* 1: 잉크로 그리고 물감으로 채운다 */}
       {flip < 0.5 && (
-        <div style={{ position: 'absolute', left: 300, top: 0, width: 760, height: H, transform: `scaleX(${1 - flip * 2})` }}>
+        <div style={{ position: 'absolute', left: 300, top: 0, width: 760, height: H,
+          transform: `perspective(1400px) translateX(${280 * toCenter}px) rotateY(${Math.min(90, flip * 180)}deg)` }}>
           <svg width={760} height={H} style={{ overflow: 'visible' }}>
             <defs>
               <Wobble id="oneWob" f={f} scale={8} />
-              <clipPath id="oneClip"><text x={380} y={900} textAnchor="middle" fontFamily={display} fontWeight={700} fontSize={1040}>1</text></clipPath>
+              <clipPath id="oneClip"><text x={380} y={960} transform={ONE_TF} textAnchor="middle" fontFamily={display} fontWeight={700} fontSize={820}>1</text></clipPath>
               <filter id="oneMaskF" x="0" y="0" width="100%" height="100%" filterUnits="userSpaceOnUse">
                 <feTurbulence type="fractalNoise" baseFrequency={0.01} numOctaves={3} seed={9} result="n" />
                 <feColorMatrix in="n" type="saturate" values="0" result="ng" />
@@ -217,9 +223,9 @@ export const IntroIllustrated: React.FC = () => {
                 <image href={staticFile(`${AI}/wash.png`)} x={-200} y={0} width={1200} height={H} preserveAspectRatio="xMidYMid slice"
                   style={{ filter: 'brightness(0.38) contrast(1.3) saturate(0.8)' }} />
               </g>
-              <text x={380} y={900} textAnchor="middle" fontFamily={display} fontWeight={700} fontSize={1040} fill="none"
+              <text x={380} y={960} transform={ONE_TF} textAnchor="middle" fontFamily={display} fontWeight={700} fontSize={820} fill="none"
                 stroke={INK} strokeWidth={9} strokeLinejoin="round" strokeLinecap="round"
-                strokeDasharray="5200" strokeDashoffset={5200 * (1 - oneDraw)}>1</text>
+                strokeDasharray="4600" strokeDashoffset={4600 * (1 - oneDraw)}>1</text>
             </g>
           </svg>
         </div>
@@ -232,7 +238,7 @@ export const IntroIllustrated: React.FC = () => {
       {/* 첫 병: 돌아 들어오고, 라벨을 남기고 오른쪽으로 나간다 */}
       {firstBottle && (
         <div style={{ position: 'absolute', left: BX, top: BOT.top, width: BW, height: BOT.h,
-          transform: `translateX(${botExit * 1250}px) rotate(${botExit * 9}deg) scaleX(${Math.abs(Math.cos((botRot * Math.PI) / 180))})`,
+          transform: `perspective(1400px) translateX(${botExit * 1250}px) rotate(${botExit * 9}deg) rotateY(${botRot}deg)`,
           filter: `drop-shadow(0 20px 30px rgba(30,15,5,0.4))` }}>
           <Img src={staticFile(`${AI}/bottle.png`)} style={{ width: '100%', height: '100%' }} />
         </div>
@@ -245,7 +251,7 @@ export const IntroIllustrated: React.FC = () => {
       {/* 라벨 */}
       {labelOn && (
         <div style={{ position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, opacity: 1 - labelFade,
-          transform: `perspective(1600px) rotateY(${Math.sin(peel * Math.PI) * -14}deg) scaleX(${f < peelA ? Math.abs(Math.cos((botRot * Math.PI) / 180)) * 0.9 : mix(0.9, 1, peel)})`,
+          transform: `perspective(1400px) rotateY(${f < peelA ? botRot : Math.sin(peel * Math.PI) * -14}deg) scaleX(${mix(0.9, 1, peel)})`,
           boxShadow: `0 ${8 + 22 * peel}px ${14 + 40 * peel}px rgba(30,15,5,${0.25 + 0.2 * peel})`, borderRadius: 6, overflow: 'hidden' }}>
           <LabelOnGlass curve={1 - peel} bare={f >= rollA} />
           <svg viewBox={`0 0 ${LW} ${LH}`} preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible' }}>
