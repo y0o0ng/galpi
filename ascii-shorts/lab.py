@@ -255,14 +255,31 @@ REF3 = dict(cell=(4, 8), font=REGULAR, size=7, ramp="short", edges="none", bg=0.
             gamma=0.9)
 
 
+# The fixed reference look (2026-12-11): source color, reference-2 glyphs, strict edges,
+# dim dots in the darkest cells, phosphor glow and no cell background.
+LOOK = dict(stroke=0.45, cover_gamma=0.75, ramp="ref2", edges="strict", dots=True, bg=0.0,
+            crt=dict(strength=1.0))
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--image", default=str(ROOT / "work" / "koi-pond" / "background.png"))
+    p.add_argument("--only", help="run just this experiment (F = the fixed look on every picture)")
     p.add_argument("--ref2", help="a reference frame (picture area only) for experiment A")
     a = p.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     size = (1080, 1440)
     img = load(a.image, size)
+    if a.only == "F":
+        pics = [ROOT / "work" / "koi-pond" / "background.png"] + sorted((ROOT / "images").glob("*.png"))
+        pics = [q for q in pics if not q.name.startswith(("cmp-", "hero-"))]
+        F = []
+        for q in pics:
+            im = render(load(str(q), size), LOOK)
+            Image.fromarray(im).save(OUT / f"F-{q.parent.name if q.name == 'background.png' else q.stem}.png")
+            F.append((q.parent.name if q.name == "background.png" else q.stem, im))
+        sheet(F, OUT / "F-look.png", scale=0.3)
+        return
 
     if a.ref2:
         # Experiment A: recover the reference's per-cell brightness, re-render it our way.
