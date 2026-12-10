@@ -30,13 +30,15 @@ def frame(i):
     S, P = _S, _S.preset
     t = i / P["fps"]
     z, drift = camera(t, S.T, P["camera"])
+    pose = hero_pose(t, S.T, S.spec["hero"]["motion"])
     size = (PW, PH)
     parts = []
-    for k, layer in enumerate(P["layers"]):
-        idx, col, bg, claim = shade_background(S, layer, k, t, z, drift, size)
+    for k in S.layers_used:
+        layer = P["layers"][k]
+        idx, col, bg, claim = shade_background(S, layer, k, t, z, drift, pose, size)
         parts.append((draw(layer, idx, col, bg, size), expand(layer, claim, size)))
     hl = P["layers"][S.hero_layer]
-    idx, col, bg, claim = shade_hero(S, hl, t, z, drift, hero_pose(t, S.T, S.spec["hero"]["motion"]), size)
+    idx, col, bg, claim = shade_hero(S, hl, t, z, drift, pose, size)
     parts.append((draw(hl, idx, col, bg, size), expand(hl, claim, size)))
     out = np.empty((H, W, 3), np.uint8)
     out[:PH] = finish(stack(parts), P["glow"])

@@ -79,6 +79,10 @@ class Scene:
         self.dist = (d / d.max()).astype(np.float32)
         hero_level = DEPTH_INDEX[self.spec["hero"]["depth"]]
         hero_depth = self.depth[self.depth_level == hero_level].mean() if (self.depth_level == hero_level).any() else 0.5
+        p0, p1 = preset["camera"]["parallax"]
+        self.hero_parallax = p0 + (p1 - p0) * hero_depth
+        self._merge_layers(preset["depth"])
+        hero_level = self.layer_of[hero_level]
         depth_gap = np.abs(self.depth - hero_depth)
         self.times = cell_times(self.dist, depth_gap / max(depth_gap.max(), 1e-6), rng, preset["timeline"])
         self.hero_layer = hero_level
@@ -99,6 +103,23 @@ class Scene:
         self.phase = (rng.random((LR, LC)) * 2 * np.pi).astype(np.float32)
         self.amp = (0.5 + rng.random((LR, LC)) ** 2 * 1.6).astype(np.float32)
         self.rng = rng
+
+    def _merge_layers(self, cfg):
+        """Keep a depth-layer boundary only where it sits in a valley of the depth histogram,
+        i.e. on a real jump in distance. A smooth tilt (a pond seen from above) has no valley,
+        and cutting it would split one surface into two looks."""
+        from analyze import multi_otsu3
+        t1, t2 = multi_otsu3(self.depth.ravel())
+        hist = np.histogram(self.depth, bins=32, range=(0, 1))[0]
+        hist = hist / hist.mean()
+        real = [bool(hist[min(int(t * 32), 31)] < cfg["valley"]) for t in (t1, t2)]
+        self.layer_of = {(True, True): [0, 1, 2], (False, True): [1, 1, 2],
+                         (True, False): [0, 1, 1], (False, False): [1, 1, 1]}[tuple(real)]
+        self.depth_level = np.array(self.layer_of, np.int8)[self.depth_level]
+        self.layers_used = sorted(set(self.layer_of))
+        self.base_layer = self.layers_used[0]
+        self.atmo = 1.0 if any(real) else 0.0
+        print(f"depth boundaries kept {real} -> layers {self.layers_used}, aerial perspective {self.atmo}")
 
     def _place_hero(self, L, cfg):
         a = L["hero_alpha"]
@@ -139,6 +160,7 @@ class Scene:
         # Thick enough that a screen cell sampling at its center always lands on it.
         r = max(int(np.ceil(max(max(l["cell"]) for l in self.preset["layers"]) / self.hero_scale / 2)), 1)
         self.hero_outline = (blur((ga > 0.08).astype(np.float32), r) > 0) & inside
+        self.hero_shadow = np.clip(blur(alpha.astype(np.float32), max(int(cfg["shadow"]["blur"] * w), 1)), 0, 1)
         lcon = np.abs(self.hero_bright - blur(self.hero_bright, 3))
         self.hero_structure = np.clip(0.6 * np.clip(he / np.percentile(he[inside], 92), 0, 1)
                                       + 0.4 * np.clip(lcon / max(np.percentile(lcon[inside], 95), 1e-6), 0, 1), 0, 1)
