@@ -28,7 +28,7 @@ BASE = dict(cell=(8, 12), font=BOLD, size=12, ramp="short", edges="loose", bg=0.
             color="source", tint=(0.62, 0.86, 0.85), glow=0.0, gain=1.5, gamma=1.0,
             stroke=None, cover_gamma=1.0, bg_mode="cell", crt=None,
             lift=0.0, dark=0.08, tone="luma", sat=0.0, edge_max=1.0,
-            fit=False, edge_set=EDGE, dot=".")
+            fit=False, edge_set=EDGE, dot=".", heavy=0)
 
 
 def atlas(chars, cell, font_path, size, fit=False):
@@ -85,6 +85,21 @@ def ramp(kind, cell, font_path, size, fit=False):
     return "".join(out), np.array([cov[chars.index(c)] for c in out])
 
 
+def mixed_table(L):
+    """Latin glyphs for the whole range, then the Hangul letters that are heavier than the
+    heaviest Latin glyph stacked on top, so the brightest cells get more ink."""
+    cell, size = L["cell"], L["size"]
+    lc, lcov = ramp("ref2", cell, L["font"], size)
+    jc, jcov = ramp("jamo", cell, CJK_BOLD, size, True)
+    keep = [i for i in range(len(jc)) if jcov[i] > lcov[-1] + 0.01][-L["heavy"]:] if L["heavy"] else []
+    chars = lc + "".join(jc[i] for i in keep)
+    cov = np.concatenate([lcov, jcov[keep]])
+    masks = np.concatenate([atlas(lc, cell, L["font"], size),
+                            fitted_atlas("".join(jc[i] for i in keep), cell, CJK_BOLD, size) if keep else np.zeros((0, cell[1], cell[0]), np.float32),
+                            atlas(L["edge_set"] + L["dot"], cell, L["font"], size)])
+    return chars, cov, masks
+
+
 def cells_of(img, cell):
     """Per-cell mean color and the luminance image at cell resolution."""
     cw, ch = cell
@@ -131,10 +146,12 @@ def render(img, look):
     """img: float RGB (H, W, 3) in 0..1 -> uint8 RGB of the same size."""
     L = {**BASE, **look}
     cw, ch = L["cell"]
-    chars, cov = ramp(L["ramp"], L["cell"], L["font"], L["size"], L["fit"])
     ES = L["edge_set"]
-    glyphs = chars + ES + L["dot"]
-    masks = atlas(glyphs, L["cell"], L["font"], L["size"], L["fit"])
+    if L["ramp"] == "mix":
+        chars, cov, masks = mixed_table(L)
+    else:
+        chars, cov = ramp(L["ramp"], L["cell"], L["font"], L["size"], L["fit"])
+        masks = atlas(chars + ES + L["dot"], L["cell"], L["font"], L["size"], L["fit"])
     E0, DOT = len(chars), len(chars) + len(ES)
 
     rgb = cells_of(img, L["cell"])
