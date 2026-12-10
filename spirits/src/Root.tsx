@@ -3,6 +3,7 @@ import { Composition } from 'remotion';
 import { LabelTexture } from './episode01/LabelTexture';
 import { INTRO_ILLUSTRATED_FRAMES, IntroIllustrated } from './episode01/IntroIllustrated';
 import { SECTION3_FRAMES, Section3 } from './episode01/Section3';
+import { SECTION4_FRAMES, Section4 } from './episode01/Section4';
 import { CASK_SCENE_FRAMES, CaskScene } from './episode01/CaskScene';
 import { OPENING_ROLL_FRAMES, OpeningRoll } from './episode01/OpeningRoll';
 import { StyleFrame } from './StyleFrame';
@@ -14,6 +15,7 @@ import { TOTAL_FRAMES } from './episode01/timeline';
 
 export const Root: React.FC = () => (
   <>
+    <Composition id="Section4" component={Section4} durationInFrames={SECTION4_FRAMES} fps={30} width={1920} height={1080} />
     <Composition id="Section3" component={Section3} durationInFrames={SECTION3_FRAMES} fps={30} width={1920} height={1080} />
     <Composition id="IntroIllustrated" component={IntroIllustrated} durationInFrames={INTRO_ILLUSTRATED_FRAMES} fps={30} width={1920} height={1080} />
     <Composition id="CaskScene" component={CaskScene} durationInFrames={CASK_SCENE_FRAMES} fps={30} width={1920} height={1080} />
