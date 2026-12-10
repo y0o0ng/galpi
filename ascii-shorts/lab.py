@@ -22,7 +22,7 @@ EDGE = "-\\|/"                              # line at 0, 45, 90, 135 degrees (y 
 BASE = dict(cell=(8, 12), font=BOLD, size=12, ramp="short", edges="loose", bg=0.0, dots=False,
             color="source", tint=(0.62, 0.86, 0.85), glow=0.0, gain=1.5, gamma=1.0,
             stroke=None, cover_gamma=1.0, bg_mode="cell", crt=None,
-            lift=0.0, dark=0.08)
+            lift=0.0, dark=0.08, tone="luma", sat=0.0, edge_max=1.0)
 
 
 def atlas(chars, cell, font_path, size):
@@ -104,6 +104,12 @@ def render(img, look):
 
     rgb = cells_of(img, L["cell"])
     b = lum(rgb)
+    mx = rgb.max(-1)
+    if L["tone"] == "lumamax":                     # a deep red reads as strong as its brightest channel says
+        b = 0.5 * b + 0.5 * mx
+    if L["sat"]:                                   # saturated color counts toward density
+        s_ = (mx - rgb.min(-1)) / np.maximum(mx, 1e-3)
+        b = b + L["sat"] * s_ * mx * (1 - b)
     lo, hi = np.percentile(b, [1, 99.5])
     b = np.clip((b - lo) / max(hi - lo, 1e-6), 0, 1) ** L["gamma"]
     # brightness -> the glyph whose measured coverage is nearest the target
@@ -117,7 +123,8 @@ def render(img, look):
 
     on, which = cell_edges(img, L["cell"], L["edges"])
     if on is not None:
-        on = on[:idx.shape[0], :idx.shape[1]] & (b > 0.08)
+        # A thin edge glyph in a bright cell reads as a hole: keep edges out of the light.
+        on = on[:idx.shape[0], :idx.shape[1]] & (b > 0.08) & (b < L["edge_max"])
         idx = np.where(on, E0 + which[:idx.shape[0], :idx.shape[1]], idx)
 
     hue = (np.broadcast_to(np.array(L["tint"], np.float32), rgb.shape) if L["color"] == "mono"
@@ -145,6 +152,7 @@ def render(img, look):
     bg = (bgc * L["bg"])[:, :, None, None, :]
     ink = m * fg[:, :, None, None, :]
     fill = (1 - m) * bg
+    render.empty = float((idx == 0).mean() + (idx == DOT).mean()) if True else 0
     render.glyph_share = float(ink.sum() / max(ink.sum() + fill.sum(), 1e-6))
     out = ink + fill
     rows, cols = idx.shape
@@ -270,6 +278,30 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     size = (1080, 1440)
     img = load(a.image, size)
+    if a.only == "G":
+        BR = dict(stroke=0.6, gain=1.8)
+        looks = [("control", LOOK), ("brighter", {**LOOK, **BR}),
+                 ("luma+max", {**LOOK, "tone": "lumamax"}), ("sat .5", {**LOOK, "sat": 0.5}),
+                 ("luma+max +brighter", {**LOOK, **BR, "tone": "lumamax"}),
+                 ("sat .5 +brighter", {**LOOK, **BR, "sat": 0.5}),
+                 ("L+M +br +font 14", {**LOOK, **BR, "tone": "lumamax", "size": 14}),
+                 ("L+M +br +bg 10%", {**LOOK, **BR, "tone": "lumamax", "bg": 0.1})]
+        names = ["torii-noon", "torii-sunset", "pond-lantern"]
+        rows = []
+        for n in names:
+            src_ = load(str(ROOT / "images" / f"{n}.png"), size)
+            for c, l in looks:
+                im = render(src_, l)
+                rows.append((n, c, im, tonal_error(src_, im, (8, 12)), render.empty, lum(im.astype(np.float32) / 255).mean()))
+        for n in names:
+            R = [r for r in rows if r[0] == n]
+            sheet([(f"{c} e={e:.3f} empty={em:.0%} mean={m:.2f}", im) for _, c, im, e, em, m in R], OUT / f"G-{n}.png", scale=0.3)
+            print(n); [print(f"  {c:22s} e={e:.3f} empty={em:.0%} mean={m:.3f}") for _, c, im, e, em, m in R]
+        crops = {"torii-noon": (200, 250, 700, 750), "torii-sunset": (330, 700, 830, 1200)}
+        for n, bx in crops.items():
+            R = [r for r in rows if r[0] == n]
+            sheet([(c, im[bx[1]:bx[3], bx[0]:bx[2]]) for _, c, im, *_ in R], OUT / f"G-{n}-crops.png", scale=1.0)
+        return
     if a.only == "F":
         pics = [ROOT / "work" / "koi-pond" / "background.png"] + sorted((ROOT / "images").glob("*.png"))
         pics = [q for q in pics if not q.name.startswith(("cmp-", "hero-"))]
