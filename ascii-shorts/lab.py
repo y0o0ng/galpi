@@ -28,7 +28,7 @@ BASE = dict(cell=(8, 12), font=BOLD, size=12, ramp="short", edges="loose", bg=0.
             color="source", tint=(0.62, 0.86, 0.85), glow=0.0, gain=1.5, gamma=1.0,
             stroke=None, cover_gamma=1.0, bg_mode="cell", crt=None,
             lift=0.0, dark=0.08, tone="luma", sat=0.0, edge_max=1.0,
-            fit=False, edge_set=EDGE, dot=".", heavy=0)
+            fit=False, edge_set=EDGE, dot=".", heavy=0, dither=0.0, heavy_set=None)
 
 
 def atlas(chars, cell, font_path, size, fit=False):
@@ -74,7 +74,7 @@ def fitted_atlas(chars, cell, font_path, size):
 
 def ramp(kind, cell, font_path, size, fit=False):
     """Glyphs sorted by measured ink coverage, deduplicated so each step is distinct."""
-    chars = {"short": SHORT, "long": LONG, "ref2": REF2_SET, "jamo": JAMO}[kind]
+    chars = {"short": SHORT, "long": LONG, "ref2": REF2_SET, "jamo": JAMO}.get(kind, kind)   # or a literal set
     m = atlas(chars, cell, font_path, size, fit)
     cov = m.mean((1, 2))
     order = np.argsort(cov, kind="stable")
@@ -91,7 +91,11 @@ def mixed_table(L):
     cell, size = L["cell"], L["size"]
     lc, lcov = ramp("ref2", cell, L["font"], size)
     jc, jcov = ramp("jamo", cell, CJK_BOLD, size, True)
-    keep = [i for i in range(len(jc)) if jcov[i] > lcov[-1] + 0.01][-L["heavy"]:] if L["heavy"] else []
+    if L["heavy_set"]:                     # an explicit pick, e.g. letters whose ink is evenly spread
+        keep = [jc.index(c) for c in L["heavy_set"] if c in jc]
+    else:
+        keep = [i for i in range(len(jc)) if jcov[i] > lcov[-1] + 0.01][-L["heavy"]:] if L["heavy"] else []
+    keep = sorted(keep, key=lambda i: jcov[i])
     chars = lc + "".join(jc[i] for i in keep)
     cov = np.concatenate([lcov, jcov[keep]])
     masks = np.concatenate([atlas(lc, cell, L["font"], size),
@@ -171,6 +175,11 @@ def render(img, look):
     if L["lift"]:
         t = np.where(b > L["dark"], L["lift"] + (1 - L["lift"]) * t, 0.0)
     target = t * cov[-1]
+    if L["dither"]:
+        # Fixed per-cell jitter: neighbouring bright cells alternate between nearby glyphs
+        # instead of forming a run of one identical glyph (which reads as a blob under glow).
+        rng = np.random.default_rng(7)
+        target = target + (rng.random(target.shape) - 0.5) * L["dither"] * cov[-1] * (b > L["dark"])
     idx = np.abs(target[..., None] - cov[None, None, :]).argmin(-1)
 
     on, which = cell_edges(img, L["cell"], L["edges"])
@@ -201,6 +210,7 @@ def render(img, look):
 
     mid = [chars.index(c) for c in "+rcvix" if c in chars]
     render.mid_share = float(np.isin(idx, mid).mean())
+    render.last_idx, render.last_chars = idx, chars
     m = masks[idx][..., None]                                   # rows, cols, ch, cw, 1
     bgc = background(base, b, hue, L)
     bg = (bgc * L["bg"])[:, :, None, None, :]
