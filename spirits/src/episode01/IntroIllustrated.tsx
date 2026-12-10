@@ -9,7 +9,7 @@ import { geoMercator, geoPath } from 'd3-geo';
 import { interpolate as morph } from 'flubber';
 import britain from '../data/britain.json';
 import { C, display, sans, serif } from '../style';
-import { ease } from '../parts/shapes';
+import { caskOutline, ease } from '../parts/shapes';
 import { LINES } from './timeline';
 import { SketchReveal } from './CaskScene';
 import outline from './bottle-outline.json';
@@ -49,8 +49,26 @@ const CASKS = zoomBox(1.3, 600, 1180);
 const lerpBox = (a: Box, b: Box, t: number): Box => ({ x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), w: mix(a.w, b.w, t), h: mix(a.h, b.h, t) });
 
 // 라벨 위 캐스크 아이콘(라벨 좌표의 가운데·길이)과 숙성고 캐스크 그림의 최종 자리(화면)
-const ICON1 = { x: 100, y: 1180, len: 90 };
-const ICON2 = { x: 605, y: 1195, len: 150 };
+const ICON1 = { x: 100, y: 1180, len: 90, rot: 0 };
+const ICON2 = { x: 605, y: 1195, len: 150, rot: 90 };
+
+/** 라벨 위 캐스크 아이콘의 외곽선을 화면 좌표로(아이콘 → 그림 외곽선 모핑의 출발점). */
+function iconOnScreen(ic: typeof ICON1, box: { x: number; y: number; w: number }) {
+  const k = box.w / 1230;
+  const a = (ic.rot * Math.PI) / 180;
+  const sc = ic.len / 100;
+  const nums = (caskOutline(0, 0, 77, 100).match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+  let i = 0;
+  const out: number[] = [];
+  for (let j = 0; j < nums.length; j += 2) {
+    const x = nums[j] * sc;
+    const y = nums[j + 1] * sc;
+    const lx = ic.x + x * Math.cos(a) - y * Math.sin(a);
+    const ly = ic.y + x * Math.sin(a) + y * Math.cos(a);
+    out.push(box.x + lx * k, box.y + ly * k);
+  }
+  return caskOutline(0, 0, 77, 100).replace(/-?\d+(\.\d+)?/g, () => out[i++].toFixed(1));
+}
 const CASK1 = { x: 150, y: 330, w: 680, h: 531 };
 const CASK2 = { x: 1060, y: 320, w: 760, h: 571 };
 
@@ -98,7 +116,7 @@ export const IntroIllustrated: React.FC = () => {
   const wordB = L(2).to - 20;
   const castA = L(3).from + 10;
   const rollA = L(3).from + 70;
-  const rollB = rollA + 95;
+  const rollB = rollA + 60;
   const whOp = r(f, rollA + 10, rollA + 50);
   const card = r(f, L(3).from + 175, L(3).from + 200) * (1 - r(f, L(4).from - 10, L(4).from + 10));
   const flow = r(f, L(4).from + 20, L(4).from + 75);
@@ -133,22 +151,13 @@ export const IntroIllustrated: React.FC = () => {
   const labelFade = r(f, rollA + 5, rollA + 40);
   const marker = r(f, wordB - 30, wordB);
 
-  // 캐스크 굴러 나오기: 라벨 위 아이콘 자리에서 숙성고 자리로
+  // 캐스크: 라벨 위 아이콘 외곽선이 그림 외곽선으로 모핑해 자리를 잡고, 그 안에 그림이 채워진다
   const roll = r(f, rollA, rollB);
-  const k = CASKS.w / LW;
-  const caskPose = (ic: typeof ICON1, to: typeof CASK1, turns: number) => {
-    const sx = CASKS.x + ic.x * k;
-    const sy = CASKS.y + ic.y * k;
-    const s0 = (ic.len * k * 1.25) / to.w;
-    const cx = mix(sx, to.x + to.w / 2, roll);
-    const cy = mix(sy, to.y + to.h / 2, roll) - Math.sin(roll * Math.PI) * 30;
-    const s = mix(s0, 1, roll);
-    return { x: cx, y: cy, s, rot: (1 - roll) * -25 * turns };
-  };
-  const p1 = caskPose(ICON1, CASK1, 1);
-  const p2 = caskPose(ICON2, CASK2, 1.3);
-  const casksOn = f >= rollA && f < L(6).from + 24;
-  const caskWash = r(f, rollB - 25, rollB + 5);
+  const caskShow = r(f, rollB - 22, rollB);
+  const silhouette = 1 - r(f, rollB - 8, rollB + 14);
+  const morphLine = r(f, rollA, rollA + 6) * (1 - r(f, rollB + 4, rollB + 26));
+  const casksOn = f >= rollB - 22 && f < L(6).from + 24;
+  const caskWash = r(f, rollB - 8, rollB + 16);
 
   // 지도
   const map = useMemo(() => {
@@ -165,6 +174,10 @@ export const IntroIllustrated: React.FC = () => {
         { o: caskOutlines.bourbon, c: CASK1 },
         { o: caskOutlines.sherry, c: CASK2 },
       ].map(({ o, c }) => morph(`M ${o.points.map(([x, y]) => `${(c.x + x * c.w).toFixed(1)} ${(c.y + y * c.h).toFixed(1)}`).join(' L ')} Z`, BOTTLE_D, { maxSegmentLength: 4 }) as (t: number) => string),
+      iconToCask: [
+        { ic: ICON1, o: caskOutlines.bourbon, c: CASK1 },
+        { ic: ICON2, o: caskOutlines.sherry, c: CASK2 },
+      ].map(({ ic, o, c }) => morph(iconOnScreen(ic, CASKS), `M ${o.points.map(([x, y]) => `${(c.x + x * c.w).toFixed(1)} ${(c.y + y * c.h).toFixed(1)}`).join(' L ')} Z`, { maxSegmentLength: 4 }) as (t: number) => string),
     };
   }, []);
   const [dx, dy] = map.dufftown;
@@ -279,14 +292,25 @@ export const IntroIllustrated: React.FC = () => {
 
       {/* 캐스크 두 개 */}
       {casksOn && [
-        { p: p1, c: CASK1, src: 'cask-bourbon', id: 'k1' },
-        { p: p2, c: CASK2, src: 'cask-sherry', id: 'k2' },
-      ].map(({ p, c, src, id }) => (
-        <div key={id} style={{ position: 'absolute', left: p.x - c.w / 2, top: p.y - c.h / 2, width: c.w, height: c.h, opacity: caskInkOp,
-          transform: `scale(${p.s}) rotate(${p.rot}deg)`, filter: `drop-shadow(0 ${24 * caskWash}px ${30 * caskWash}px rgba(30,15,5,0.45))` }}>
+        { c: CASK1, src: 'cask-bourbon', id: 'k1' },
+        { c: CASK2, src: 'cask-sherry', id: 'k2' },
+      ].map(({ c, src, id }) => (
+        <div key={id} style={{ position: 'absolute', left: c.x, top: c.y, width: c.w, height: c.h, opacity: caskShow * caskInkOp,
+          filter: `drop-shadow(0 ${24 * caskWash}px ${30 * caskWash}px rgba(30,15,5,0.45))` }}>
           <SketchReveal id={id} src={`${AI}/${src}.png`} ink={`${AI}/${src}-ink.png`} w={c.w} h={c.h} inkP={1} washP={caskWash} seed={id === 'k1' ? 7 : 11} />
         </div>
       ))}
+      {f >= rollA && f < rollB + 30 && (
+        <svg width={W} height={H} style={{ position: 'absolute', inset: 0 }}>
+          <defs><Wobble id="icWob" f={f} scale={4} /></defs>
+          {map.iconToCask.map((fn, i) => (
+            <g key={i}>
+              <path d={fn(roll)} fill={i === 0 ? "#C9822E" : "#6E2A2A"} opacity={0.7 * silhouette} style={{ mixBlendMode: "multiply" }} />
+              <path d={fn(roll)} fill="none" stroke={INK} strokeWidth={mix(3, 6, roll)} strokeLinejoin="round" opacity={morphLine} filter="url(#icWob)" />
+            </g>
+          ))}
+        </svg>
+      )}
       {morphStroke > 0 && (
         <svg width={W} height={H} style={{ position: 'absolute', inset: 0, opacity: morphStroke }}>
           <defs><Wobble id="cmWob" f={f} scale={5} /></defs>
