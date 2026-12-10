@@ -1,3 +1,5 @@
 .venv/
 images/
 out/
+work/
+models/

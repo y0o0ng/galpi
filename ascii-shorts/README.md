@@ -52,7 +52,8 @@
 
 - **룩은 프리셋 파일이 정한다.** 글자 세트, 층별 칸 크기, 번짐 세기, 타임라인 구간 같은 값이다. 튜닝은 코드가 아니라 프리셋을 고친다.
 - **①~③ 결과는 저장해 재사용한다.** 룩을 튜닝할 때 생성·깊이 추정을 다시 돌리지 않는다.
-- **역할별 파일**: `source.py`, `analyze.py`, `scene.py`, `timeline.py`, `shade.py`, `raster.py`, `post.py`, `encode.py`, 그리고 전체를 한 줄로 돌리는 `make.py`. 현재 `render.py`는 ⑤~⑦의 원형이고, 옮기면서 하드코딩(수평선, 해 위치)을 버린다.
+- **장면 명세**: `scenes/<이름>.json`(커밋). `hero`(subject·view·depth·motion), `background`, `light`, `palette`. 결과는 `work/<이름>/`(gitignore)에 `background.png`·`hero.png`·`source.json`(프롬프트·모델·생성 시각·AI 생성 여부)이고, 있으면 다시 생성하지 않는다(`--force`로 강제). 배경 프롬프트는 중심인자 자리를 비워 두게 한다.
+- **역할별 파일**: `source.py`(구현됨), `analyze.py`, `scene.py`, `timeline.py`, `shade.py`, `raster.py`, `post.py`, `encode.py`, 그리고 전체를 한 줄로 돌리는 `make.py`. 현재 `render.py`는 ⑤~⑦의 원형이고, 옮기면서 하드코딩(수평선, 해 위치)을 버린다.
 
 ## 의존성
 
