@@ -18,15 +18,23 @@ SHORT = " .,:;-~=+*xoO#%@"
 LONG = " .'`^\",:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"
 REF2_SET = " .:;+rcvixtJoX%$"                # the glyphs read off reference 2, ordered by our measurement
 EDGE = "-\\|/"                              # line at 0, 45, 90, 135 degrees (y down)
+# Hangul letters (jamo) only, no syllables. Full-width glyphs, so they are fitted into the cell.
+JAMO = " ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+JAMO_EDGE = "ㅡ\\ㅣ/"                        # \ and / are symbols, not Latin letters
+CJK_BOLD = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
+CJK_MED = "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc"
 
 BASE = dict(cell=(8, 12), font=BOLD, size=12, ramp="short", edges="loose", bg=0.0, dots=False,
             color="source", tint=(0.62, 0.86, 0.85), glow=0.0, gain=1.5, gamma=1.0,
             stroke=None, cover_gamma=1.0, bg_mode="cell", crt=None,
-            lift=0.0, dark=0.08, tone="luma", sat=0.0, edge_max=1.0)
+            lift=0.0, dark=0.08, tone="luma", sat=0.0, edge_max=1.0,
+            fit=False, edge_set=EDGE, dot=".")
 
 
-def atlas(chars, cell, font_path, size):
+def atlas(chars, cell, font_path, size, fit=False):
     cw, ch = cell
+    if fit:
+        return fitted_atlas(chars, cell, font_path, size)
     font = ImageFont.truetype(font_path, size)
     masks = []
     for c in chars:
@@ -38,10 +46,36 @@ def atlas(chars, cell, font_path, size):
     return np.stack(masks)
 
 
-def ramp(kind, cell, font_path, size):
+def fitted_atlas(chars, cell, font_path, size):
+    """Full-width glyphs: draw each on an em square at 4x, then resize the square into the
+    cell (squeezing it when the cell is not square). `size` is the em size in cell pixels."""
+    cw, ch = cell
+    k = 4
+    font = ImageFont.truetype(font_path, size * k, index=1)      # index 1 = the KR face of the collection
+    em = size * k
+    big = []
+    for c in chars:
+        im = Image.new("L", (em, em))
+        if c.strip():
+            d = ImageDraw.Draw(im)
+            l, t, r, b = d.textbbox((0, 0), c, font=font)
+            d.text(((em - (r - l)) / 2 - l, (em - (b - t)) / 2 - t), c, fill=255, font=font)
+        big.append(im)
+    # The em square has generous side bearings: crop to the ink box shared by the whole set
+    # (plus a hair of gap) so the letters use the cell, while keeping their relative sizes.
+    boxes = [im.getbbox() for im in big if im.getbbox()]
+    x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+    g = em // 16
+    crop = (max(x0 - g, 0), max(y0 - g, 0), min(x1 + g, em), min(y1 + g, em))
+    return np.stack([np.clip(np.asarray(im.crop(crop).resize((cw, ch), Image.LANCZOS), np.float32) / 255, 0, 1)
+                     for im in big])
+
+
+def ramp(kind, cell, font_path, size, fit=False):
     """Glyphs sorted by measured ink coverage, deduplicated so each step is distinct."""
-    chars = {"short": SHORT, "long": LONG, "ref2": REF2_SET}[kind]
-    m = atlas(chars, cell, font_path, size)
+    chars = {"short": SHORT, "long": LONG, "ref2": REF2_SET, "jamo": JAMO}[kind]
+    m = atlas(chars, cell, font_path, size, fit)
     cov = m.mean((1, 2))
     order = np.argsort(cov, kind="stable")
     out, last = [], -1
@@ -97,10 +131,11 @@ def render(img, look):
     """img: float RGB (H, W, 3) in 0..1 -> uint8 RGB of the same size."""
     L = {**BASE, **look}
     cw, ch = L["cell"]
-    chars, cov = ramp(L["ramp"], L["cell"], L["font"], L["size"])
-    glyphs = chars + EDGE + "."
-    masks = atlas(glyphs, L["cell"], L["font"], L["size"])
-    E0, DOT = len(chars), len(chars) + len(EDGE)
+    chars, cov = ramp(L["ramp"], L["cell"], L["font"], L["size"], L["fit"])
+    ES = L["edge_set"]
+    glyphs = chars + ES + L["dot"]
+    masks = atlas(glyphs, L["cell"], L["font"], L["size"], L["fit"])
+    E0, DOT = len(chars), len(chars) + len(ES)
 
     rgb = cells_of(img, L["cell"])
     b = lum(rgb)
@@ -124,7 +159,9 @@ def render(img, look):
     on, which = cell_edges(img, L["cell"], L["edges"])
     if on is not None:
         # A thin edge glyph in a bright cell reads as a hole: keep edges out of the light.
-        on = on[:idx.shape[0], :idx.shape[1]] & (b > 0.08) & (b < L["edge_max"])
+        which = which[:idx.shape[0], :idx.shape[1]]
+        on = on[:idx.shape[0], :idx.shape[1]] & (b > 0.08) & (b < L["edge_max"]) \
+            & (np.array([c != " " for c in ES])[which])
         idx = np.where(on, E0 + which[:idx.shape[0], :idx.shape[1]], idx)
 
     hue = (np.broadcast_to(np.array(L["tint"], np.float32), rgb.shape) if L["color"] == "mono"
@@ -301,6 +338,29 @@ def main():
         for n, bx in crops.items():
             R = [r for r in rows if r[0] == n]
             sheet([(c, im[bx[1]:bx[3], bx[0]:bx[2]]) for _, c, im, *_ in R], OUT / f"G-{n}-crops.png", scale=1.0)
+        return
+    if a.only == "I":
+        N = {**LOOK, "stroke": 0.6, "gain": 1.8, "tone": "lumamax", "edge_max": 0.4}
+        J = {**N, "ramp": "jamo", "fit": True, "edge_set": JAMO_EDGE, "dot": "ㆍ"}
+        looks = [("latin 8x12", N),
+                 ("jamo 8x12 squeezed", {**J, "font": CJK_BOLD, "size": 12}),
+                 ("jamo 12x12", {**J, "font": CJK_BOLD, "cell": (12, 12), "size": 12}),
+                 ("jamo 12x12 medium", {**J, "font": CJK_MED, "cell": (12, 12), "size": 12}),
+                 ("jamo 16x16", {**J, "font": CJK_BOLD, "cell": (16, 16), "size": 16})]
+        for c, l in looks[1:]:
+            l = {**BASE, **l}; ch_, cov_ = ramp("jamo", l["cell"], l["font"], l["size"], True)
+            print(f"{c:22s} max coverage {cov_[-1]:.2f}  ramp {ch_}")
+        print(f"{'latin':22s} max coverage {ramp('ref2', (8, 12), BOLD, 12)[1][-1]:.2f}")
+        for n, q in [("torii-sunset", ROOT / "images" / "torii-sunset.png"), ("torii-noon", ROOT / "images" / "torii-noon.png"),
+                     ("koi-pond", ROOT / "work" / "koi-pond" / "background.png")]:
+            src_ = load(str(q), size)
+            R = []
+            for c, l in looks:
+                im = render(src_, l)
+                R.append((f"{c} e={tonal_error(src_, im, (16, 16)):.3f} mean={lum(im.astype(np.float32) / 255).mean():.2f}", im))
+            sheet(R, OUT / f"I-{n}.png", scale=0.3)
+            bx = {"torii-sunset": (330, 500, 830, 1000), "torii-noon": (200, 250, 700, 750), "koi-pond": (60, 950, 480, 1370)}[n]
+            sheet([(t.split(" e=")[0], im[bx[1]:bx[3], bx[0]:bx[2]]) for t, im in R], OUT / f"I-{n}-crops.png", scale=1.0)
         return
     if a.only == "F":
         pics = [ROOT / "work" / "koi-pond" / "background.png"] + sorted((ROOT / "images").glob("*.png"))
