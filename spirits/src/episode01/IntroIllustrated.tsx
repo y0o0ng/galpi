@@ -93,7 +93,7 @@ export const IntroIllustrated: React.FC = () => {
   const botExit = r(f, peelA + 8, peelA + 60);
   const firstInk = r(f, flipA + 16, flipA + 32);
   const firstWash = r(f, flipA + 30, flipA + 50);
-  const name = r(f, flipA + 62, flipA + 82) * (1 - r(f, peelA - 8, peelA + 8));
+  const name = r(f, flipA + 18, flipA + 42) * (1 - r(f, peelA - 8, peelA + 8));
   const wordA = peelA + 58;
   const wordB = L(2).to - 20;
   const castA = L(3).from + 10;
@@ -244,6 +244,14 @@ export const IntroIllustrated: React.FC = () => {
         <div style={{ fontFamily: serif, fontWeight: 700, fontSize: 116, lineHeight: 1.12, color: INK, marginTop: 18 }}>가장 많이<br />팔린 위스키</div>
       </div>
 
+      {/* 병 뒤에 크게 깔리는 이름(병이 글씨 위에 선다) */}
+      <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', opacity: name, transform: `scale(${0.94 + 0.06 * name})` }}>
+        <div style={{ fontFamily: serif, fontWeight: 700, fontSize: 330, lineHeight: 1, color: PAPER, letterSpacing: -4,
+          textShadow: '0 8px 40px rgba(20,10,4,0.55)', whiteSpace: 'nowrap', marginTop: -60 }}>발베니 12년</div>
+        <div style={{ fontFamily: display, fontWeight: 700, fontSize: 64, letterSpacing: 40, color: C.glow, marginTop: 10,
+          textShadow: '0 4px 20px rgba(20,10,4,0.6)' }}>DOUBLEWOOD</div>
+      </AbsoluteFill>
+
       {/* 첫 병: 돌아 들어오고, 라벨을 남기고 오른쪽으로 나간다 */}
       {firstBottle && (
         <div style={{ position: 'absolute', left: BX, top: BOT.top, width: BW, height: BOT.h,
@@ -252,10 +260,6 @@ export const IntroIllustrated: React.FC = () => {
           <SketchReveal id="b1" src={`${AI}/bottle.png`} ink={`${AI}/bottle-ink.png`} w={BW} h={BOT.h} inkP={firstInk} washP={firstWash} seed={6} />
         </div>
       )}
-      <div style={{ position: 'absolute', left: 1300, top: 420, opacity: name, transform: `translateX(${(1 - name) * 30}px)` }}>
-        <div style={{ fontFamily: serif, fontWeight: 700, fontSize: 96, color: PAPER, textShadow: '0 4px 20px rgba(0,0,0,0.6)' }}>발베니 12년</div>
-        <div style={{ fontFamily: display, fontWeight: 700, fontSize: 44, letterSpacing: 10, color: C.glow, marginTop: 6, textShadow: '0 2px 12px rgba(0,0,0,0.6)' }}>DOUBLEWOOD</div>
-      </div>
 
       {/* 라벨 */}
       {labelOn && (
