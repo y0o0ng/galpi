@@ -327,10 +327,12 @@ REF3 = dict(cell=(4, 8), font=REGULAR, size=7, ramp="short", edges="none", bg=0.
             gamma=0.9)
 
 
-# The fixed reference look (2026-12-11): source color, reference-2 glyphs, strict edges,
-# dim dots in the darkest cells, phosphor glow and no cell background.
-LOOK = dict(stroke=0.45, cover_gamma=0.75, ramp="ref2", edges="strict", dots=True, bg=0.0,
-            crt=dict(strength=1.0))
+# The fixed reference look (2026-12-11): source color, reference-2 glyphs topped with the
+# heavy but evenly inked B and W, strict edges kept out of bright cells, dim dots in the
+# darkest cells, brightness from luma and the brightest channel, a light phosphor glow and a
+# 10% cell background (zero on black, so a hero on black stays alone).
+LOOK = dict(ramp=REF2_SET + "BW", stroke=0.6, gain=1.8, cover_gamma=0.75, tone="lumamax",
+            edges="strict", edge_max=0.4, dots=True, bg=0.1, crt=dict(strength=0.6))
 
 
 def main():
