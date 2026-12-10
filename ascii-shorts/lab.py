@@ -21,7 +21,7 @@ EDGE = "-\\|/"                              # line at 0, 45, 90, 135 degrees (y 
 
 BASE = dict(cell=(8, 12), font=BOLD, size=12, ramp="short", edges="loose", bg=0.0, dots=False,
             color="source", tint=(0.62, 0.86, 0.85), glow=0.0, gain=1.5, gamma=1.0,
-            stroke=None, cover_gamma=1.0)
+            stroke=None, cover_gamma=1.0, bg_mode="cell", crt=None)
 
 
 def atlas(chars, cell, font_path, size):
@@ -133,10 +133,16 @@ def render(img, look):
         fg = np.where(dark[..., None], np.maximum(fg, floor), fg)
 
     m = masks[idx][..., None]                                   # rows, cols, ch, cw, 1
-    bg = (base * L["bg"])[:, :, None, None, :]
-    out = m * fg[:, :, None, None, :] + (1 - m) * bg
+    bgc = background(base, b, hue, L)
+    bg = (bgc * L["bg"])[:, :, None, None, :]
+    ink = m * fg[:, :, None, None, :]
+    fill = (1 - m) * bg
+    render.glyph_share = float(ink.sum() / max(ink.sum() + fill.sum(), 1e-6))
+    out = ink + fill
     rows, cols = idx.shape
     out = out.transpose(0, 2, 1, 3, 4).reshape(rows * ch, cols * cw, 3)
+    if L["crt"]:
+        out = phosphor(out, **L["crt"])
     if L["glow"]:
         h, w, _ = out.shape
         src = Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8))
@@ -146,6 +152,48 @@ def render(img, look):
     full = np.zeros_like(img)
     full[:out.shape[0], :out.shape[1]] = out
     return (full * 255).astype(np.uint8)
+
+
+def box(a, r):
+    """Box blur along both axes of a float array (H, W[, C]) via cumulative sums."""
+    if r < 1:
+        return a
+    k = 2 * r + 1
+    for ax in (0, 1):
+        pad = [(0, 0)] * a.ndim; pad[ax] = (r + 1, r)
+        c = np.cumsum(np.pad(a, pad, mode="edge"), axis=ax)
+        a = (np.take(c, range(k, c.shape[ax]), axis=ax) - np.take(c, range(0, c.shape[ax] - k), axis=ax)) / k
+    return a
+
+
+def gauss(a, sigma):
+    """Gaussian approximated by three box passes (Pillow will not blur float images)."""
+    r = max(int(round((np.sqrt(12 * sigma ** 2 / 3 + 1) - 1) / 2)), 1)
+    return box(box(box(a, r), r), r)
+
+
+def background(base, b, hue, L):
+    """How the cell background is painted: the cell's own color, blurred across neighbors,
+    or posterized into a few steps."""
+    if L["bg_mode"] == "blur":
+        return gauss(base, 1.2)
+    if L["bg_mode"] == "poster":
+        q = np.floor(b * 5) / 4
+        return hue * np.clip(q, 0, 1)[..., None]
+    return base
+
+
+def phosphor(out, strength=1.0, radii=((1.5, 0.6), (4, 0.5), (12, 0.35)), scan=0.0):
+    """CRT-like glow: every stroke bleeds light into its surroundings, in its own color.
+    Optional scanlines darken every third pixel row."""
+    h, w, _ = out.shape
+    glow = np.zeros_like(out)
+    for r, wt in radii:
+        glow += wt * gauss(out, r)
+    out = out + strength * glow
+    if scan:
+        out[2::3] *= 1 - scan
+    return out
 
 
 def tonal_error(src, out, cell):
@@ -229,6 +277,34 @@ def main():
     sheet([(c, render(img, l)) for c, l in BG], OUT / "B-background.png", scale=0.4)
     sheet([("ref2 mono", render(img, REF2)), ("ref2 color", render(img, COLOR_REF2)),
            ("ref3 fine color", render(img, REF3))], OUT / "B-families.png", scale=0.45)
+
+    # ---- D: background strength, background method, phosphor glow
+    S7 = STEPS[6][1]
+    def cap(c, l, im=None):
+        im = render(img, l) if im is None else im
+        return (f"{c} e={tonal_error(img, im, (8, 12)):.3f} ink={render.glyph_share:.0%}", im)
+    sheet([cap(f"bg {int(v*100)}%", {**S7, "bg": v}) for v in (0, .1, .15, .2, .25, .3, .35)], OUT / "D-bg-sweep.png", scale=0.3)
+    sheet([cap(f"{m}", {**S7, "bg_mode": m}) for m in ("cell", "blur", "poster")], OUT / "D-bg-mode.png", scale=0.4)
+    CRT = {**S7, "bg": 0.0, "crt": dict(strength=1.0)}
+    crt_looks = [("bg 20%", S7), ("crt", CRT), ("crt+scan", {**CRT, "crt": dict(strength=1.0, scan=0.35)}),
+                 ("crt strong", {**CRT, "crt": dict(strength=1.8)}), ("crt+bg 10%", {**CRT, "bg": 0.1})]
+    crt_ims = [cap(c, l) for c, l in crt_looks]
+    sheet(crt_ims, OUT / "D-crt.png", scale=0.35)
+    box = (60, 950, 480, 1370)
+    sheet([(c.split(" e=")[0], im[box[1]:box[3], box[0]:box[2]]) for c, im in crt_ims], OUT / "D-crt-crops.png", scale=1.0)
+    # The dramatic case: one glowing hero on black.
+    hero_p = ROOT / "work" / "koi-pond" / "hero.png"
+    if hero_p.exists():
+        h = Image.open(hero_p).convert("RGBA")
+        h = h.crop(h.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox())
+        s_ = 700 / max(h.size); h = h.resize((int(h.width * s_), int(h.height * s_)), Image.LANCZOS)
+        canvas = Image.new("RGBA", size, (0, 0, 0, 255)); canvas.alpha_composite(h, ((size[0] - h.width) // 2, (size[1] - h.height) // 2))
+        himg = np.asarray(canvas.convert("RGB"), np.float32) / 255
+        HC = {**S7, "color": "source", "stroke": 0.55}
+        hero_looks = [("bg 20%", HC), ("crt", {**HC, "bg": 0.0, "crt": dict(strength=1.2)}),
+                      ("crt+scan", {**HC, "bg": 0.0, "crt": dict(strength=1.2, scan=0.35)})]
+        sheet([(c, render(himg, l)) for c, l in hero_looks], OUT / "D-hero.png", scale=0.45)
+        sheet([(c, render(himg, l)[500:940, 300:780]) for c, l in hero_looks], OUT / "D-hero-crops.png", scale=1.0)
 
     others = [ROOT / "images" / n for n in ("torii-sunset.png", "pond-lantern.png", "torii-noon.png")]
     others = [o for o in others if o.exists()]
