@@ -3,10 +3,10 @@ import React from 'react';
 import { AbsoluteFill } from 'remotion';
 import { LabelArt } from './IntroSketch';
 
-export const LabelTexture: React.FC = () => (
+export const LabelTexture: React.FC<{ icons?: boolean }> = ({ icons = true }) => (
   <AbsoluteFill style={{ background: '#F4ECDA' }}>
     <svg width={1230} height={1717} viewBox="0 0 1230 1717">
-      <LabelArt id="tex" icons marker={0} scale={1} />
+      <LabelArt id="tex" icons={icons} marker={0} scale={1} />
     </svg>
   </AbsoluteFill>
 );

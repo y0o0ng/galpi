@@ -21,7 +21,7 @@ const r = (f: number, a: number, b: number) =>
  * 잉크 선 → 수채 순서로 나타나는 그림. ink·wash는 0~1 진행도.
  * 가림막은 방향 그라디언트에 잡음을 섞어 문턱을 넘긴 곳만 보이게 한다(잡음이 많을수록 번지는 느낌).
  */
-const SketchReveal: React.FC<{ id: string; src: string; ink: string; w: number; h: number; inkP: number; washP: number; seed: number; dir?: 'x' | 'radial' }> = ({
+export const SketchReveal: React.FC<{ id: string; src: string; ink: string; w: number; h: number; inkP: number; washP: number; seed: number; dir?: 'x' | 'radial' }> = ({
   id, src, ink, w, h, inkP, washP, seed, dir = 'x',
 }) => {
   const mask = (name: string, p: number, grad: number, noise: number, freq: number) => {

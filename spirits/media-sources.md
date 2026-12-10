@@ -32,5 +32,8 @@ OpenAI `gpt-image-2`로 만든 일반 장면이다. 실제 브랜드·장소·�
 | 파일 | 내용 | 변경 |
 |---|---|---|
 | `public/media/ep01/ai/warehouse.png` | 숙성고 안, 누운 캐스크 줄(스케치북 펜·수채) | 잉크 선 층(`-ink.png`)을 따로 뽑음 |
-| `public/media/ep01/ai/cask-bourbon.png` | 누운 버번 배럴 | 배경 제거, 잉크 선 층 |
+| `public/media/ep01/ai/cask-bourbon.png` | 누운 버번 배럴(양쪽 막힘, 2차 생성) | 배경 제거, 잉크 선 층 |
 | `public/media/ep01/ai/cask-sherry.png` | 누운 셰리 벗 | 배경 제거, 잉크 선 층 |
+| `public/media/ep01/ai/bottle.png` | 라벨 없는 일반 위스키 병. 발베니 라벨은 우리가 그린 라벨을 덧붙인다 | 배경 제거, 잉크 선 층, 외곽선 좌표(`src/episode01/bottle-outline.json`) |
+| `public/media/ep01/ai/bar.png` | 바 카운터 | 잉크 선 층 |
+| `public/media/ep01/ai/wash.png` | 추상 수채 질감(1·지도 채우기) | 없음 |
