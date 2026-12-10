@@ -21,7 +21,10 @@ const INK = '#2A211B';
 const PAPER = '#EDE3CC';
 const AI = 'media/ep01/ai';
 const L = (n: number) => LINES[n - 1];
-export const INTRO_ILLUSTRATED_FRAMES = L(7).to + 40;
+// 2번 타이틀(내레이션 없음)은 도입 마지막 줄과 3번 구간 첫 줄 사이에 같은 지도 위로 올린다
+const SEC3 = LINES.find((l) => l.section.startsWith('3'))!;
+const TITLE_A = L(7).to + 12;
+export const INTRO_ILLUSTRATED_FRAMES = SEC3.from;
 
 // 1은 세로로 길게(주인 지시: 좁고 길게)
 const ONE_TF = 'translate(380 960) scale(0.92 1.36) translate(-380 -960)';
@@ -134,7 +137,7 @@ export const IntroIllustrated: React.FC = () => {
   const m2 = r(f, toMapA, toMapB);
   const mapExtra = r(f, toMapB - 5, toMapB + 30);
   const dot = r(f, toMapB + 15, toMapB + 32);
-  const town = r(f, toMapB + 25, toMapB + 50);
+  const town = r(f, toMapB + 25, toMapB + 50) * (1 - r(f, L(7).to + 12, L(7).to + 30));
   // 다음 타이틀이 같은 지도 위에 올라가므로 확대하지 않고, 아주 느리게만 다가간다
   const zoom = 0;
   const drift = r(f, toMapA, INTRO_ILLUSTRATED_FRAMES);
@@ -393,6 +396,31 @@ export const IntroIllustrated: React.FC = () => {
           <feDisplacementMap in="SourceGraphic" scale={3.5} />
         </filter>
       </svg>
+
+      {/* 2. 타이틀: 지도가 어두워지며 물러나고 그 위에 이름이 그려진다 */}
+      {f >= TITLE_A && (() => {
+        const dim = r(f, TITLE_A, TITLE_A + 30);
+        const the = r(f, TITLE_A + 14, TITLE_A + 34);
+        const word = r(f, TITLE_A + 20, TITLE_A + 62);
+        const rule = r(f, TITLE_A + 50, TITLE_A + 80);
+        const sub = r(f, TITLE_A + 62, TITLE_A + 86);
+        const out = r(f, INTRO_ILLUSTRATED_FRAMES - 18, INTRO_ILLUSTRATED_FRAMES);
+        return (
+          <>
+            <AbsoluteFill style={{ background: `rgba(34,18,6,${0.6 * dim})`, backdropFilter: `blur(${2.5 * dim}px)` }} />
+            <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', opacity: 1 - out, transform: `scale(${1 + 0.02 * r(f, TITLE_A, INTRO_ILLUSTRATED_FRAMES)})` }}>
+              <div style={{ fontFamily: display, fontWeight: 700, fontSize: 58, letterSpacing: 30, color: C.glow, opacity: the, marginBottom: -6, paddingLeft: 30 }}>THE</div>
+              <div style={{ fontFamily: display, fontWeight: 700, fontSize: 230, letterSpacing: 22, color: PAPER, lineHeight: 1.05, paddingLeft: 22,
+                clipPath: `inset(-20% ${100 - word * 100}% -20% 0)`, textShadow: '0 10px 50px rgba(0,0,0,0.6)' }}>BALVENIE</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 28, marginTop: 18 }}>
+                <div style={{ width: 220 * rule, height: 3, background: C.glow, opacity: 0.9 }} />
+                <div style={{ fontFamily: sans, fontWeight: 500, fontSize: 40, letterSpacing: 12, color: PAPER, opacity: sub }}>DUFFTOWN · SPEYSIDE · 1892</div>
+                <div style={{ width: 220 * rule, height: 3, background: C.glow, opacity: 0.9 }} />
+              </div>
+            </AbsoluteFill>
+          </>
+        );
+      })()}
 
       {/* 종이 결 */}
       <svg width={W} height={H} style={{ position: 'absolute', inset: 0, opacity: 0.18, mixBlendMode: 'multiply' }}>
