@@ -135,7 +135,9 @@ export const IntroIllustrated: React.FC = () => {
   const mapExtra = r(f, toMapB - 5, toMapB + 30);
   const dot = r(f, toMapB + 15, toMapB + 32);
   const town = r(f, toMapB + 25, toMapB + 50);
-  const zoom = r(f, toMapB + 20, INTRO_ILLUSTRATED_FRAMES);
+  // 다음 타이틀이 같은 지도 위에 올라가므로 확대하지 않고, 아주 느리게만 다가간다
+  const zoom = 0;
+  const drift = r(f, toMapA, INTRO_ILLUSTRATED_FRAMES);
 
   // 바(병 장면의 배경): 1을 그릴 때 선만 옅게, 병이 나오며 색이 번지고, 라벨이 커지면 물러난다
   // 배경은 선 단계 없이 색 있는 채로 들어오고 나간다
@@ -182,7 +184,7 @@ export const IntroIllustrated: React.FC = () => {
   }, []);
   const [dx, dy] = map.dufftown;
   const zs = 1 + 0.7 * zoom;
-  const mapTf = `translate(${(W / 2 - dx * zs) * zoom} ${(H / 2 - dy * zs) * zoom}) scale(${zs})`;
+  const mapTf = `translate(${(W / 2) * (1 - (1 + 0.03 * drift))} ${(H / 2) * (1 - (1 + 0.03 * drift))}) scale(${1 + 0.03 * drift})`;
 
   // 병(두 번 나온다: 1에서 뒤집혀 들어올 때, 캐스크가 모여 다시 될 때)
   const firstBottle = f >= flipA + 13 && f < peelA + 62;
@@ -370,7 +372,7 @@ export const IntroIllustrated: React.FC = () => {
                 <path key={i} d={d} fill="#D9B984" fillOpacity={0.45} stroke={INK} strokeWidth={2.5 / zs} strokeLinejoin="round" opacity={0.85} />
               ))}
             </g>
-            <g clipPath="url(#landClip)" opacity={r(f, toMapB - 10, toMapB + 35)}>
+            <g clipPath="url(#landClip)" opacity={r(f, toMapA - 6, toMapA + 6)}>
               <image href={staticFile(`${AI}/wash.png`)} x={W / 2 - 700} y={0} width={1400} height={H} preserveAspectRatio="xMidYMid slice"
                 style={{ filter: `brightness(${mix(0.75, 1.1, m2)}) saturate(${mix(1.1, 0.7, m2)})` }} />
             </g>
@@ -380,7 +382,7 @@ export const IntroIllustrated: React.FC = () => {
         </svg>
       )}
       {f >= toMapA && (
-        <div style={{ position: 'absolute', left: (W / 2 - dx * zs) * zoom + dx * zs + 40, top: (H / 2 - dy * zs) * zoom + dy * zs - 32, opacity: town,
+        <div style={{ position: 'absolute', left: W / 2 + (dx - W / 2) * (1 + 0.03 * drift) + 40, top: H / 2 + (dy - H / 2) * (1 + 0.03 * drift) - 32, opacity: town,
           background: 'rgba(237,227,204,0.94)', padding: '8px 20px', borderRadius: 10, boxShadow: '0 6px 18px rgba(40,25,10,0.25)',
           fontFamily: sans, fontWeight: 500, fontSize: 42, color: INK }}>더프타운</div>
       )}
