@@ -4,3 +4,5 @@ out/
 public/media/
 # 임시·최종 내레이션 음성은 git에 넣지 않는다.
 public/voice/
+# 스크립트로 만드는 효과음은 git에 넣지 않는다.
+public/sfx/

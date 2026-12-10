@@ -1,0 +1,33 @@
+{
+  "note": "스케치북 시험의 그리기 타이밍(프레임, 30fps). 그림(SketchTest.tsx)과 효과음(scripts/sketch-sfx.py)이 같이 읽는다. kind는 소리 종류다.",
+  "total": 900,
+  "events": {
+    "bottle":      { "from": 12,  "to": 70,  "kind": "pen" },
+    "bottle2":     { "from": 64,  "to": 92,  "kind": "pencil" },
+    "liquid":      { "from": 88,  "to": 150, "kind": "brush" },
+    "hatch":       { "from": 140, "to": 172, "kind": "pencil" },
+    "noteYear":    { "from": 160, "to": 180, "kind": "pen" },
+    "noteRank":    { "from": 184, "to": 222, "kind": "pen" },
+    "rankLine":    { "from": 222, "to": 236, "kind": "pen" },
+    "noteSource":  { "from": 236, "to": 254, "kind": "pencil" },
+    "label":       { "from": 266, "to": 296, "kind": "pen" },
+    "labelText":   { "from": 296, "to": 330, "kind": "pen" },
+    "circle":      { "from": 338, "to": 366, "kind": "marker" },
+    "arrow":       { "from": 404, "to": 440, "kind": "pen" },
+    "pan":         { "from": 420, "to": 500, "kind": "paper" },
+    "taste":       { "from": 440, "to": 468, "kind": "pen" },
+    "strike":      { "from": 474, "to": 488, "kind": "marker" },
+    "method":      { "from": 496, "to": 532, "kind": "pen" },
+    "methodLine":  { "from": 532, "to": 546, "kind": "pen" },
+    "cask1":       { "from": 548, "to": 592, "kind": "pencil" },
+    "cask2":       { "from": 588, "to": 632, "kind": "pencil" },
+    "wash1":       { "from": 604, "to": 646, "kind": "brush" },
+    "num":         { "from": 640, "to": 668, "kind": "pen" },
+    "photo":       { "from": 676, "to": 684, "kind": "tape" },
+    "photoNote":   { "from": 688, "to": 712, "kind": "pen" },
+    "flow":        { "from": 716, "to": 760, "kind": "pen" },
+    "drops":       { "from": 740, "to": 830, "kind": "none" },
+    "wash2":       { "from": 770, "to": 830, "kind": "brush" },
+    "finish":      { "from": 830, "to": 880, "kind": "pen" }
+  }
+}
