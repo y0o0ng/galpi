@@ -62,7 +62,11 @@ class Scene:
         lc = np.abs(self.bright - blur(self.bright, 3))
         # How much is going on in a cell: flat areas get sparse glyphs, detail gets dense ones.
         self.structure = np.clip(0.65 * en + 0.35 * np.clip(lc / np.percentile(lc, 95), 0, 1), 0, 1)
-        self.edge_on = (e > np.percentile(e, 85)) & (L["edge_coherence"] > 0.45) & (self.level < 4)
+        lk = preset["look"]
+        # Strict edges: only long, clean boundaries become edge glyphs.
+        self.edge_on = (e > np.percentile(e, lk["edge_pct"])) & (L["edge_coherence"] > lk["edge_coherence"])
+        lo = np.percentile(self.bright, 1)
+        self.tone = np.clip((self.bright - lo) / max(1 - lo, 1e-6), 0, 1).astype(np.float32)
         self.edge_dir = L["edge_dir"]
         self.rim_hue, self.rim_bright = neighbor_brightest(self.bright, self.hue)
         self.highlight = np.where(self.level == 4, np.clip(L["highlight"] * 1.5, 0, 1), 0).astype(np.float32)
@@ -122,7 +126,11 @@ class Scene:
         self.hero_hue, self.hero_neon = hues(L["hero_rgb"])
         self.hero_level = levels(self.hero_bright, L["hero_highlight"], inside)
         he = L["hero_edge"]
-        self.hero_edge_on = (he > np.percentile(he[inside], 85)) & (L["hero_edge_coherence"] > 0.4)
+        lk = self.preset["look"]
+        self.hero_edge_on = (he > np.percentile(he[inside], lk["edge_pct"])) & (L["hero_edge_coherence"] > lk["edge_coherence"])
+        self.hero_rgb = L["hero_rgb"].astype(np.float32)
+        lo = np.percentile(self.hero_bright[inside], 1)
+        self.hero_tone = np.clip((self.hero_bright - lo) / max(1 - lo, 1e-6), 0, 1).astype(np.float32)
         self.hero_edge_dir = L["hero_edge_dir"]
         hl = L["hero_highlight"]
         self.hero_highlight = np.where(self.hero_level == 4, np.clip(hl / max(np.percentile(hl[inside], 99.5), 1e-6), 0, 1), 0)

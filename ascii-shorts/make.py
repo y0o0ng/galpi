@@ -33,13 +33,13 @@ def frame(i):
     size = (PW, PH)
     parts = []
     for k, layer in enumerate(P["layers"]):
-        idx, col, claim = shade_background(S, layer, k, t, z, drift, size)
-        parts.append((draw(layer, idx, col, size), expand(layer, claim, size)))
+        idx, col, bg, claim = shade_background(S, layer, k, t, z, drift, size)
+        parts.append((draw(layer, idx, col, bg, size), expand(layer, claim, size)))
     hl = P["layers"][S.hero_layer]
-    idx, col, claim = shade_hero(S, hl, t, z, drift, hero_pose(t, S.T, S.spec["hero"]["motion"]), size)
-    parts.append((draw(hl, idx, col, size), expand(hl, claim, size)))
+    idx, col, bg, claim = shade_hero(S, hl, t, z, drift, hero_pose(t, S.T, S.spec["hero"]["motion"]), size)
+    parts.append((draw(hl, idx, col, bg, size), expand(hl, claim, size)))
     out = np.empty((H, W, 3), np.uint8)
-    out[:PH] = finish(stack(parts), P["bloom"])
+    out[:PH] = finish(stack(parts), P["glow"])
     out[PH:] = _panel.render(i)
     return out
 

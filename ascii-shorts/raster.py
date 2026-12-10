@@ -1,10 +1,16 @@
-"""⑥ Raster: draw glyph grids with per-size atlases and stack layers back to front."""
+"""⑥ Raster: glyph tables per cell size, drawing glyph grids, stacking layers back to front."""
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from shade import GLYPHS
 
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
-_atlas = {}
+# Reference-2 glyphs topped with B and W: heavier than $ yet evenly inked (see README, ASCII 연구).
+RAMP = " .:;+rcvixtJoX%$BW"
+SPARK = "+*"
+EDGE = "-\\|/"                       # line at 0, 45, 90, 135 degrees (y down)
+DOT = "."                            # what the darkest cells show instead of a blank
+GLYPHS = RAMP + SPARK + EDGE + DOT
+SPARK0, EDGE0, DOT0 = len(RAMP), len(RAMP) + len(SPARK), len(RAMP) + len(SPARK) + len(EDGE)
+_atlas, _ramp = {}, {}
 
 
 def atlas(cell, size):
@@ -23,11 +29,21 @@ def atlas(cell, size):
     return _atlas[key]
 
 
-def draw(layer, idx, col, size):
-    """Glyph grid -> HDR image (h, w, 3), plus a per-pixel copy of a per-cell mask."""
+def ramp(cell, size):
+    """RAMP glyphs as atlas indices sorted by their measured ink coverage at this size."""
+    key = (tuple(cell), size)
+    if key not in _ramp:
+        cov = atlas(cell, size)[:len(RAMP)].mean((1, 2))
+        order = np.argsort(cov, kind="stable")
+        _ramp[key] = (order.astype(np.int16), cov[order].astype(np.float32))
+    return _ramp[key]
+
+
+def draw(layer, idx, fg, bg, size):
+    """Glyph grid -> HDR image (h, w, 3): glyph ink in fg, the rest of the cell in bg."""
     cw, ch = layer["cell"]
-    m = atlas(layer["cell"], layer["font"])
-    img = m[idx][..., None] * col[:, :, None, None, :]
+    m = atlas(layer["cell"], layer["font"])[idx][..., None]
+    img = m * fg[:, :, None, None, :] + (1 - m) * bg[:, :, None, None, :]
     rows, cols = idx.shape
     img = img.transpose(0, 2, 1, 3, 4).reshape(rows * ch, cols * cw, 3)
     return img[:size[1], :size[0]]

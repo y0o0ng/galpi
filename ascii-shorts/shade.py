@@ -1,20 +1,15 @@
-"""⑤ Shade: for one layer at time t, choose every cell's glyph and HDR color.
+"""⑤ Shade: for one layer at time t, choose every cell's glyph, ink color and cell background.
 
-Brightness level picks the glyph family, structure (edges, local contrast) picks the
-density inside it, so flat areas stay sparse and detail stays dense. Depth dims and
-desaturates far layers. Lights are HDR and neon: they keep their hue and overflow
-into bloom instead of turning white.
+The look comes from the still-image lab (lab.py LOOK, README "ASCII 연구"): the glyph whose
+measured ink coverage matches the cell's brightness, bright strokes in the cell's own hue,
+strict edge glyphs kept out of bright cells, dim dots in the darkest cells and a faint cell
+background. Depth dims and desaturates far layers. Lights are HDR and neon: they keep their
+hue and overflow into the glow instead of turning white.
 """
 import numpy as np
 from analyze import CW as LW, CH as LH, COLS as LC, ROWS as LR
 from timeline import visibility, light_gain, twinkle, breath, ambient, smoothstep
-
-RAMP = " .,:;-~=+*xoO#%@"
-SPARK = "+*"
-EDGE = "-\\|/"                       # line at 0, 45, 90, 135 degrees (y down)
-GLYPHS = RAMP + SPARK + EDGE
-SPARK0, EDGE0 = len(RAMP), len(RAMP) + len(SPARK)
-FAMILY = np.array([(0, 3), (1, 6), (4, 10), (7, 14), (9, 15)])   # glyph range per brightness level
+from raster import RAMP, SPARK0, EDGE0, DOT0, ramp
 
 
 def grid(cell, size):
@@ -33,9 +28,23 @@ def through_camera(py, px, focus, z, drift, parallax):
     return sy, sx
 
 
-def glyph_index(level, density):
-    lo, hi = FAMILY[level, 0], FAMILY[level, 1]
-    return (lo + np.round(density * (hi - lo))).astype(np.int16)
+def look(b, rgb, edge_on, edge_dir, layer, L):
+    """The still-image look for one grid of cells. b: tone 0..1, rgb: cell color.
+    Returns glyph index, ink color, background color, and where edge glyphs went."""
+    order, cov = ramp(layer["cell"], layer["font"])
+    target = b ** L["cover_gamma"] * cov[-1]
+    idx = order[np.abs(target[..., None] - cov).argmin(-1)]
+    edge = edge_on & (b > 0.08) & (b < L["edge_max"])      # a thin edge glyph in a bright cell reads as a hole
+    idx = np.where(edge, EDGE0 + edge_dir, idx)
+    hue = rgb / np.maximum(rgb.max(-1, keepdims=True), 1e-3)
+    # Perceived brightness ~ ink coverage x stroke brightness: strokes stay bright, coverage carries tone.
+    fg = hue * ((L["stroke"] + (1 - L["stroke"]) * b) * L["gain"])[..., None]
+    fg = np.where(edge[..., None], fg * 1.25, fg)
+    dark = idx == order[0]
+    idx = np.where(dark, DOT0, idx)
+    fg = np.where(dark[..., None], np.maximum(fg, hue * L["dot"]), fg)
+    bg = rgb * L["bg"]                                      # zero on black: a hero on black stays alone
+    return idx.astype(np.int16), fg, bg, edge
 
 
 def desaturate(c, amount):
@@ -44,24 +53,17 @@ def desaturate(c, amount):
 
 
 def shade_background(S, layer, depth_index, t, z, drift, size):
-    P = S.preset; T = S.T; ex = P["exposure"] * layer["dim"]
+    P = S.preset; T = S.T; L = P["look"]; dim = layer["dim"]
     py, px = grid(layer["cell"], size)
     sy, sx = through_camera(py, px, S.hero_center, z, drift, layer["parallax"])
     li = np.clip((sy / LH).astype(int), 0, LR - 1)[:, None]
     lj = np.clip((sx / LW).astype(int), 0, LC - 1)[None, :]
     g = lambda a: a[li, lj]
 
-    b, lvl, st = g(S.bright), g(S.level), g(S.structure)
-    density = np.clip(0.5 * b + 0.5 * st, 0, 1)
-    idx = glyph_index(lvl, density)
+    idx, fg, bg, edge = look(g(S.tone), g(S.color), g(S.edge_on), g(S.edge_dir), layer, L)
     amb = ambient(t, T, px[None, :], py[:, None])
-    v = ex * (0.45 + 1.1 * b ** 0.6) * (1 + amb)
-    col = desaturate(g(S.hue), layer["desat"]) * v[..., None]
-
-    edge = g(S.edge_on)
-    idx = np.where(edge, EDGE0 + g(S.edge_dir), idx)
-    rim = desaturate(g(S.rim_hue), layer["desat"]) * (ex * (0.6 + 1.2 * g(S.rim_bright) ** 0.5))[..., None]
-    col = np.where(edge[..., None], np.maximum(col, rim), col)
+    col = desaturate(fg, layer["desat"]) * (dim * (1 + amb))[..., None]
+    bg = desaturate(bg, layer["desat"]) * dim
 
     times = {k: g(a) for k, a in S.times.items()}
     on = light_gain(t, times)
@@ -79,13 +81,14 @@ def shade_background(S, layer, depth_index, t, z, drift, size):
     rnd = S.rng.integers(3, len(RAMP), idx.shape)
     idx = np.where(decoding, rnd, idx)
     col = col * np.where(decoding, 0.5 + vis, vis)[..., None]
+    bg = bg * vis[..., None]
     idx = np.where(vis <= 0, 0, idx)
     claim = g(S.depth_level) == depth_index if depth_index > 0 else np.ones(idx.shape, bool)
-    return idx, col.astype(np.float32), claim
+    return idx, col.astype(np.float32), bg.astype(np.float32), claim
 
 
 def shade_hero(S, layer, t, z, drift, pose, size):
-    P = S.preset; T = S.T; tl = P["timeline"]; ex = P["exposure"] * P["hero"]["exposure"]
+    P = S.preset; T = S.T; tl = P["timeline"]; L = P["look"]; ex = P["exposure"] * P["hero"]["exposure"]
     py, px = grid(layer["cell"], size)
     sy, sx = through_camera(py[:, None], px[None, :], S.hero_center, z, drift, layer["parallax"])
     off, rot = pose
@@ -99,13 +102,9 @@ def shade_hero(S, layer, t, z, drift, pose, size):
     g = lambda a: a[hi_, hj]
 
     claim = inb & (g(S.hero_alpha) > 0.5)
-    b, lvl, st, dist = g(S.hero_bright), g(S.hero_level), g(S.hero_structure), g(S.hero_dist)
-    idx = glyph_index(lvl, np.clip(0.65 * b + 0.35 * st, 0, 1))
-    v = ex * (0.5 + 1.1 * b ** 0.6)
-    col = g(S.hero_hue) * v[..., None]
-    edge = g(S.hero_edge_on)
-    idx = np.where(edge, EDGE0 + g(S.hero_edge_dir), idx)
-    col = np.where(edge[..., None], col * 1.25, col)
+    dist = g(S.hero_dist)
+    idx, col, bg, edge = look(g(S.hero_tone), g(S.hero_rgb), g(S.hero_edge_on), g(S.hero_edge_dir), layer, L)
+    col = col * P["hero"]["exposure"]
 
     on = smoothstep(tl["ignite"][0], tl["ignite"][0] + 0.8, t) * (1 - smoothstep(tl["lights_off"][1] - 0.6, tl["lights_off"][1], t))
     hl = g(S.hero_highlight) * on * (0.3 + 1.2 * twinkle(t, T, 23, dist * 40, 1.0))
@@ -119,10 +118,11 @@ def shade_hero(S, layer, t, z, drift, pose, size):
     decoding = (vis > 0) & (vis < 1)
     idx = np.where(decoding, S.rng.integers(3, len(RAMP), idx.shape), idx)
     col = col * np.where(decoding, 0.5 + vis, vis)[..., None]
+    bg = bg * vis[..., None]
     idx = np.where(vis <= 0, 0, idx)
 
     outline = g(S.hero_outline) & claim
     rim = g(S.hero_neon) * (ex * (1.0 + 0.6 * on))
     idx = np.where(outline, EDGE0 + g(S.hero_edge_dir), idx)
     col = np.where(outline[..., None], np.maximum(col, rim), col)
-    return idx, col.astype(np.float32), claim
+    return idx, col.astype(np.float32), bg.astype(np.float32), claim

@@ -18,6 +18,8 @@
     "hero_unfill": [28.0, 29.8]
   },
   "lights": {"breath_shrink": 0.18, "breath_cycles": 4, "boost": 1.7},
-  "bloom": [[3, 2.0], [12, 2.0], [40, 1.0]],
+  "look": {"cover_gamma": 0.75, "stroke": 0.6, "gain": 1.8, "dot": 0.16, "bg": 0.1,
+           "edge_pct": 93, "edge_coherence": 0.7, "edge_max": 0.4},
+  "glow": {"strength": 0.6, "radii": [[1.5, 0.6], [4, 0.5], [12, 0.35]]},
   "panel": {"height": 480, "source": "shade.py", "lines": 120}
 }
