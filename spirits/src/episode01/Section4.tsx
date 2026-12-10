@@ -4,7 +4,7 @@ import React from 'react';
 import { AbsoluteFill, Audio, Img, Sequence, interpolate, staticFile, useCurrentFrame } from 'remotion';
 import { display, serif } from '../style';
 import { mix, pen, r } from '../parts/board';
-import { AMBER, ChapterCard, DARK, FullPhoto, PAPER, QuoteCard, RedOutline, RedTag } from '../parts/grammar';
+import { AMBER, ChapterCard, DARK, FullPhoto, PAPER, RedOutline, RedTag } from '../parts/grammar';
 import { LINES } from './timeline';
 
 const W = 1920;
@@ -26,11 +26,13 @@ const CRAFTS = [
 const PW = W / 5;
 
 /** 다섯 칸 분할. open[i]: 칸이 아래에서 위로 채워지는 정도, grow: 한 칸이 화면 전체로 커지는 정도. */
-const Panels: React.FC<{ f: number; open: number[]; dim: number[]; grow?: { i: number; t: number } }> = ({ f, open, dim, grow }) => (
+const Panels: React.FC<{ f: number; open: number[]; dim: number[]; grow?: { i: number; t: number; center?: boolean } }> = ({ f, open, dim, grow }) => (
   <AbsoluteFill style={{ background: DARK }}>
     {CRAFTS.map((c, i) => {
       const g = grow && grow.i === i ? grow.t : 0;
       const others = grow && grow.i !== i ? grow.t : 0;
+      // 가운데로 옮겨 가는 이름(center일 때): 사라지지 않고 커지며 화면 가운데에 선다
+      const c2 = grow?.center ? g : 0;
       const drift = interpolate(f, [L(c.line).from, L(c.line).from + 600], [1.12, 1.0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
       return (
         <div key={c.label} style={{ position: 'absolute', left: mix(i * PW, 0, g), top: 0, width: mix(PW, W, g), height: H, overflow: 'hidden', zIndex: g > 0 ? 2 : 1,
@@ -39,9 +41,12 @@ const Panels: React.FC<{ f: number; open: number[]; dim: number[]; grow?: { i: n
             filter: `grayscale(${dim[i]}) brightness(${1 - 0.55 * dim[i]})` }} />
           <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(23,18,14,0.55) 0%, rgba(23,18,14,0) 28%, rgba(23,18,14,0) 62%, rgba(23,18,14,0.85) 100%)', opacity: 1 - g }} />
           <div style={{ position: 'absolute', left: 28, top: 26, fontFamily: display, fontWeight: 700, fontSize: 64, color: AMBER, opacity: (1 - g) * r(f, L(c.line).from + 6, L(c.line).from + 18) }}>{i + 1}</div>
-          <div style={{ position: 'absolute', left: 28, bottom: 40, opacity: (1 - g) * r(f, L(c.line).from + 8, L(c.line).from + 22) }}>
-            <div style={{ fontFamily: display, fontWeight: 700, fontSize: 24, letterSpacing: 6, color: AMBER }}>{c.en}</div>
-            <div style={{ fontFamily: serif, fontWeight: 700, fontSize: 48, color: PAPER, marginTop: 6 }}>{c.label}</div>
+          {c2 > 0 && <div style={{ position: 'absolute', inset: 0, background: `rgba(23,18,14,${0.45 * c2})` }} />}
+          <div style={{ position: 'absolute', left: mix(28, mix(PW, W, g) / 2, c2), bottom: mix(40, H / 2 - 90, c2), transform: `translateX(${-50 * c2}%)`,
+            textAlign: c2 > 0.5 ? 'center' : 'left', opacity: (grow?.center ? 1 : 1 - g) * r(f, L(c.line).from + 8, L(c.line).from + 22) }}>
+            <div style={{ fontFamily: display, fontWeight: 700, fontSize: mix(24, 40, c2), letterSpacing: mix(6, 16, c2), color: AMBER }}>{c.en}</div>
+            <div style={{ fontFamily: serif, fontWeight: 700, fontSize: mix(48, 140, c2), color: PAPER, marginTop: mix(6, 14, c2), whiteSpace: 'nowrap',
+              textShadow: `0 8px 40px rgba(0,0,0,${0.6 * c2})` }}>{c.label}</div>
           </div>
         </div>
       );
@@ -60,6 +65,8 @@ export const Section4: React.FC<{ withVoice?: boolean }> = ({ withVoice = true }
   const pagodaA = L(9).from + 120;
   const quoteA = L(10).from - 6;
   const split2A = L(11).from - 6;
+  // 탑 지붕: 외곽선이 있는 동안은 거의 멈추고, 그 뒤 물러나 증류소 전체를 보여 준다
+  const pagodaZ = mix(1.6, 1.66, interpolate(f, [pagodaA, quoteA], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })) * mix(1, 0.75, r(f, quoteA, split2A));
   const finalGrow = r(f, L(13).from + 10, L(13).to + 10);
 
   const open = CRAFTS.map((c) => (f >= split2A ? 1 : r(f, L(c.line).from - 4, L(c.line).from + 12)));
@@ -101,29 +108,32 @@ export const Section4: React.FC<{ withVoice?: boolean }> = ({ withVoice = true }
       )}
 
       {/* 5) 가마 → 탑 지붕(빨간 외곽선) */}
-      {f >= kilnA && f < quoteA + 14 && (
+      {f >= kilnA && f < split2A + 14 && (
         <AbsoluteFill style={{ opacity: r(f, kilnA, kilnA + 12) }}>
           <FullPhoto src="kiln-floor.jpg" f={f} a={kilnA} b={pagodaA + 10} z={[1.15, 1.02]} />
           <RedTag f={f} at={L(9).from + 30} out={pagodaA} text="KILN" sub="가마 · 무연탄과 피트로 말린다" x={110} y={110} />
           {f >= pagodaA && (
             <AbsoluteFill style={{ opacity: r(f, pagodaA, pagodaA + 12) }}>
-              <FullPhoto src="balvenie-distillery.jpg" f={f} a={pagodaA} b={quoteA + 14} z={[1.6, 1.75]} origin="29% 45%"
-                filter={`brightness(${1 - 0.45 * r(f, pagodaA + 20, pagodaA + 40)})`} />
+              <FullPhoto src="balvenie-distillery.jpg" f={f} a={pagodaA} b={pagodaA + 1} z={[pagodaZ, pagodaZ]} origin="29% 45%"
+                filter={`brightness(${1 - 0.45 * (r(f, pagodaA + 20, pagodaA + 40) - r(f, quoteA, quoteA + 24))})`} />
+              <AbsoluteFill style={{ opacity: 1 - r(f, quoteA, quoteA + 16) }}>
               <RedOutline f={f} a={pagodaA + 24} b={pagodaA + 56}
                 d="M 515 395 L 560 352 L 605 395 L 625 450 L 705 615 L 660 655 L 455 655 L 410 615 L 495 450 Z" />
-              <div style={{ position: 'absolute', left: 800, top: 260, fontFamily: pen, fontSize: 104, color: PAPER, clipPath: `inset(-20% ${100 - r(f, pagodaA + 50, pagodaA + 74) * 100}% -20% 0)` }}>가마의 지붕</div>
+              </AbsoluteFill>
+              <AbsoluteFill style={{ background: 'linear-gradient(180deg, rgba(23,18,14,0) 55%, rgba(23,18,14,0.75) 100%)', opacity: r(f, quoteA, quoteA + 20) }} />
+              <div style={{ position: 'absolute', left: 110, bottom: 100, fontFamily: pen, fontSize: 96, color: PAPER,
+                clipPath: `inset(-20% ${100 - r(f, quoteA + 24, quoteA + 56) * 100}% -20% 0)` }}>스코틀랜드에서 몇 곳뿐</div>
+              <div style={{ position: 'absolute', left: 800, top: 260, opacity: 1 - r(f, quoteA, quoteA + 20), fontFamily: pen, fontSize: 104, color: PAPER, clipPath: `inset(-20% ${100 - r(f, pagodaA + 50, pagodaA + 74) * 100}% -20% 0)` }}>가마의 지붕</div>
             </AbsoluteFill>
           )}
         </AbsoluteFill>
       )}
 
-      {/* 6) 인용 카드 */}
-      <QuoteCard f={f} a={quoteA} out={split2A + 14} words={['지금', '스코틀랜드에서', '이렇게', '하는', '증류소는', '몇', '곳', '남지', '않았습니다']} hi={[5, 6, 7, 8]} />
 
       {/* 7) 다시 다섯 칸, 다섯 번째(몰트 마스터)만 남아 화면을 채운다 */}
       {f >= split2A && (
         <AbsoluteFill style={{ opacity: r(f, split2A, split2A + 14) }}>
-          <Panels f={f} open={open} dim={dim2} grow={{ i: 4, t: finalGrow }} />
+          <Panels f={f} open={open} dim={dim2} grow={{ i: 4, t: finalGrow, center: true }} />
         </AbsoluteFill>
       )}
 
