@@ -7,14 +7,12 @@ import { AbsoluteFill, Audio, Sequence, interpolate, interpolateColors, staticFi
 import { geoMercator, geoPath } from 'd3-geo';
 // @ts-expect-error flubber에는 타입 정의가 없다.
 import { interpolate as morph } from 'flubber';
-import { loadFont as loadPen } from '@remotion/google-fonts/NanumPenScript';
 import britain from '../data/britain.json';
 import profile from '../../blender/bottle_profile.json';
-import { C, display, sans } from '../style';
+import { C, display, sans, serif } from '../style';
 import { caskDetail, caskOutline, ease } from '../parts/shapes';
 import { LINES } from './timeline';
 
-const pen = loadPen('normal', { weights: ['400'] }).fontFamily;
 const INK = '#2A211B';
 const PAPER = '#EDE3CC';
 const BOURBON = '#C9822E';
@@ -67,7 +65,6 @@ type Box = { x: number; y: number; w: number; h: number };
 const LW = 1230;
 const LH = 1717;
 const ON_BOTTLE: Box = { x: W / 2 - 148, y: by(0.5), w: 296, h: (296 * LH) / LW };
-const FLAT: Box = { x: W / 2 - (960 * LW) / LH / 2, y: 60, w: (960 * LW) / LH, h: 960 };
 const zoomBox = (k: number, fx: number, fy: number): Box => ({ x: W / 2 - fx * k, y: H / 2 - fy * k, w: LW * k, h: LH * k });
 const WORD = zoomBox(1.3, 615, 830); // DOUBLEWOOD 쪽으로
 const CASKS = zoomBox(1.3, 600, 1180); // FIRST/SECOND CASK 쪽으로
@@ -181,61 +178,6 @@ const BottleArt: React.FC<{ id: string }> = ({ id }) => (
   </g>
 );
 
-// ── 바탕 층들(가늘고 옅게) ──
-const SHELF_BOTTLES = [-40, 230, 500, 1420, 1690, 1960].map((x) => bottlePath(x));
-const Shelf: React.FC<{ op: number; drift: number }> = ({ op, drift }) => (
-  <g opacity={op}>
-    <g transform={`translate(${drift} ${H * 0.18}) scale(1 0.8)`}>
-      {SHELF_BOTTLES.map((d, i) => <path key={i} d={d} fill={INK} fillOpacity={0.05} stroke={INK} strokeWidth={3} opacity={0.5} />)}
-    </g>
-    <path d={`M -100 ${by(0.995) + 4} L ${W + 100} ${by(0.995) + 4}`} stroke={INK} strokeWidth={3} opacity={0.4} />
-    <path d={`M -100 ${by(0.995) + 22} L ${W + 100} ${by(0.995) + 22}`} stroke={INK} strokeWidth={2} opacity={0.25} />
-  </g>
-);
-const GRAIN_LINES = Array.from({ length: 22 }, (_, i) => {
-  const y = 30 + i * 50;
-  const pts: string[] = [];
-  for (let x = -200; x <= W + 400; x += 40) pts.push(`${x} ${(y + Math.sin(x * 0.004 + i * 0.7) * 18 + Math.sin(x * 0.013 + i) * 5).toFixed(1)}`);
-  return `M ${pts.join(' L ')}`;
-});
-const Grain: React.FC<{ op: number; drift: number }> = ({ op, drift }) => (
-  <g opacity={op} transform={`translate(${drift} 0)`} fill="none" stroke="#6B4A2E" strokeWidth={2.5}>
-    {GRAIN_LINES.map((d, i) => <path key={i} d={d} opacity={0.5 + 0.5 * Math.sin(i * 1.7)} />)}
-    <ellipse cx={1650} cy={300} rx={60} ry={22} />
-    <ellipse cx={1650} cy={300} rx={34} ry={12} />
-    <ellipse cx={240} cy={820} rx={70} ry={26} />
-  </g>
-);
-const Warehouse: React.FC<{ op: number; drift: number }> = ({ op, drift }) => (
-  <g opacity={op} transform={`translate(${drift} 0)`} fill="none" stroke={INK}>
-    {[0, 1, 2].map((row) =>
-      Array.from({ length: 14 }, (_, i) => {
-        const x = -80 + i * 170 + (row % 2) * 85;
-        const y = 150 + row * 170;
-        return (
-          <g key={`${row}-${i}`} strokeWidth={2.5}>
-            <circle cx={x} cy={y} r={80} />
-            <circle cx={x} cy={y} r={62} strokeWidth={1.5} />
-            <circle cx={x + 22} cy={y - 8} r={6} strokeWidth={1.5} />
-          </g>
-        );
-      }),
-    )}
-    <path d={`M -100 ${H - 120} L ${W + 300} ${H - 120}`} strokeWidth={3} />
-  </g>
-);
-const Sea: React.FC<{ op: number }> = ({ op }) => (
-  <g opacity={op} stroke="#4A6A7A" strokeWidth={2} strokeLinecap="round">
-    {Array.from({ length: 36 }, (_, row) =>
-      Array.from({ length: 30 }, (_, i) => {
-        const x = i * 70 + (row % 2) * 35 - 20;
-        const y = row * 32 + 10;
-        return <path key={`${row}-${i}`} d={`M ${x} ${y} L ${x + 28} ${y}`} />;
-      }),
-    )}
-  </g>
-);
-
 export const IntroSketch: React.FC = () => {
   const f = useCurrentFrame();
 
@@ -280,13 +222,16 @@ export const IntroSketch: React.FC = () => {
   const botRot = flip < 0.5 ? -90 : -90 + (flip - 0.5) * 180;
 
   // 라벨 상자: 병 위 → 펴짐 → DOUBLEWOOD → 캐스크 아이콘 쪽
-  const unwrap = r(f, unA, unB);
-  let box = lerpBox(ON_BOTTLE, FLAT, unwrap);
-  if (f > wordA) box = lerpBox(FLAT, WORD, r(f, wordA, wordB));
+  const rollOut = r(f, unA, unB);
+  const rollX = rollOut * 1250;
+  // 병 앞면 가운데가 지나간 만큼 라벨이 벗겨져 남는다
+  const peel = Math.max(0, Math.min(1, (W / 2 + rollX - ON_BOTTLE.x) / ON_BOTTLE.w - 0.5));
+  const lift = r(f, unB, unB + 20);
+  let box = ON_BOTTLE;
+  if (f > wordA) box = lerpBox(ON_BOTTLE, WORD, r(f, wordA, wordB));
   if (f > castA) box = lerpBox(WORD, CASKS, r(f, castA, rollA));
   const labelScale = box.w / LW;
   const labelGone = r(f, rollA + 5, rollA + 35);
-  const botExit = r(f, unA + 8, unB + 18);
 
   // 캐스크 굴러 나오기(아이콘 화면 위치는 굴러 나오는 순간의 라벨 상자에서)
   const roll = r(f, rollA, rollB);
@@ -317,13 +262,6 @@ export const IntroSketch: React.FC = () => {
   const zs = 1 + 0.6 * zoom;
   const mapTf = `translate(${(W / 2 - dx * zs) * zoom} ${(H / 2 - dy * zs) * zoom}) scale(${zs})`;
 
-  // 바탕 층 투명도(장면에 맞춰 교대)
-  const shelfOp = 0.55 * (r(f, flipA, flipA + 30) * (1 - r(f, unA, unB)) + r(f, toBotB - 10, toBotB + 20) * (1 - r(f, toMapA, toMapA + 20)));
-  const grainOp = 0.32 * r(f, unA, unB + 10) * (1 - r(f, rollA, rollB));
-  const whOp = 0.3 * r(f, rollA + 10, rollB + 10) * (1 - r(f, toBotA, toBotB));
-  const seaOp = 0.35 * r(f, toMapA + 10, toMapB + 10);
-  const drift = -f * 0.25;
-
   return (
     <AbsoluteFill style={{ background: PAPER, overflow: 'hidden' }}>
       {LINES.slice(0, 7).map((l) => (
@@ -333,56 +271,66 @@ export const IntroSketch: React.FC = () => {
       ))}
       <AbsoluteFill style={{ background: 'radial-gradient(ellipse at 50% 55%, rgba(201,130,46,0.18), rgba(0,0,0,0) 62%)' }} />
 
-      {/* 바탕 층 */}
-      <svg width={W} height={H} style={{ position: 'absolute', inset: 0 }}>
-        {seaOp > 0 && <Sea op={seaOp} />}
-        {shelfOp > 0 && <Shelf op={shelfOp} drift={drift} />}
-        {grainOp > 0 && <Grain op={grainOp} drift={drift} />}
-        {whOp > 0 && <Warehouse op={whOp} drift={drift} />}
-        {f < flipA + 20 && (
-          <g opacity={0.08 * oneIn * (1 - flip)} fontFamily={display} fontWeight={700} fontSize={420} fill={INK}>
-            <text x={-120 + drift} y={420}>2026 2026 2026</text>
-            <text x={-420 - drift} y={900}>2026 2026 2026</text>
-          </g>
-        )}
-      </svg>
-
       {/* 숫자 1 → 병(뒤집기) */}
       <AbsoluteFill style={{ perspective: 1800 }}>
         {flip < 0.5 && (
-          <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', opacity: oneIn, transform: `rotateY(${oneRot}deg) scale(${0.96 + 0.04 * oneIn})` }}>
-            <div style={{ fontFamily: sans, fontWeight: 500, fontSize: 46, letterSpacing: 16, color: C.amber, marginBottom: -30 }}>2026 가을 · 판매</div>
-            <div style={{ fontFamily: display, fontWeight: 700, fontSize: 1000, lineHeight: 0.9, color: INK }}>1</div>
-          </AbsoluteFill>
+          <div style={{ position: 'absolute', left: 560, top: 0, width: 520, height: H, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            transform: `rotateY(${oneRot}deg)` }}>
+            {/* 1을 그린다: 외곽선이 먼저 그려지고 안이 채워진다 */}
+            <svg width={520} height={H} style={{ overflow: 'visible' }}>
+              <text x={260} y={890} textAnchor="middle" fontFamily={display} fontWeight={700} fontSize={1040}
+                fill={INK} fillOpacity={r(f, 34, 60)} stroke={INK} strokeWidth={8} strokeLinejoin="round"
+                strokeDasharray="5200" strokeDashoffset={5200 * (1 - r(f, 4, 44))}>1</text>
+            </svg>
+          </div>
+        )}
+        {f < flipA + 16 && (
+          <div style={{ position: 'absolute', left: 1080, top: 330, opacity: r(f, 40, 64) * (1 - r(f, flipA - 6, flipA + 10)),
+            transform: `translateX(${(1 - r(f, 40, 64)) * 40}px)` }}>
+            <div style={{ fontFamily: sans, fontWeight: 500, fontSize: 40, letterSpacing: 6, color: C.amber }}>2026 가을</div>
+            <div style={{ fontFamily: serif, fontWeight: 700, fontSize: 116, lineHeight: 1.12, color: INK, marginTop: 18 }}>가장 많이<br />팔린 위스키</div>
+          </div>
         )}
         {f >= flipA + 12 && f < unB + 25 && (
-          <svg width={W} height={H} style={{ position: 'absolute', inset: 0, transformOrigin: '50% 60%',
-            transform: `rotateY(${botRot}deg) translateY(${botExit * 1150}px) rotate(${botExit * 8}deg)`, opacity: 1 - botExit * 0.5 }}>
+          <svg width={W} height={H} style={{ position: 'absolute', inset: 0, overflow: 'visible', transformOrigin: '50% 60%',
+            transform: `translateX(${rollX}px) rotateY(${botRot}deg)` }}>
             <BottleArt id="a" />
-          </svg>
-        )}
-      </AbsoluteFill>
-
-      {/* 라벨: 병에 붙어 있다가 떼어져 펴지고, 카메라가 라벨 안으로 들어간다 */}
-      {f >= flipA + 12 && labelGone < 1 && (
-        <AbsoluteFill style={{ perspective: 1600, opacity: 1 - labelGone }}>
-          <svg viewBox={`0 0 ${LW} ${LH}`} preserveAspectRatio="none"
-            style={{
-              position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, overflow: 'visible',
-              transform: f < unA ? `rotateY(${botRot}deg)` : `rotateY(${(1 - unwrap) * 50}deg) rotate(${(1 - unwrap) * -5}deg)`,
-              transformOrigin: f < unA ? `${W / 2 - box.x}px ${H * 0.6 - box.y}px` : '50% 50%',
-              filter: `drop-shadow(0 ${24 * unwrap}px ${40 * unwrap}px rgba(40,25,10,${0.3 * unwrap}))`,
-            }}>
-            <LabelArt id="main" icons={f < rollA} marker={r(f, L(2).to - 45, L(2).to - 15)} scale={labelScale} />
+            {/* 아직 병에 남은 라벨(오른쪽으로 갈수록 줄어든다) */}
+            {peel < 1 && (
+              <svg x={ON_BOTTLE.x + ON_BOTTLE.w * peel} y={ON_BOTTLE.y} width={ON_BOTTLE.w * (1 - peel)} height={ON_BOTTLE.h}
+                viewBox={`${LW * peel} 0 ${LW * (1 - peel)} ${LH}`} preserveAspectRatio="none">
+                <LabelArt id="onb" icons marker={0} scale={ON_BOTTLE.w / LW} />
+                <rect x={LW * peel} y={0} width={LW * (1 - peel)} height={LH} fill="url(#wrapShade0)" />
+              </svg>
+            )}
             <defs>
-              <linearGradient id="wrapShade" x1="0" x2="1">
-                <stop offset="0" stopColor="#2A140A" stopOpacity={0.45} />
-                <stop offset="0.25" stopColor="#2A140A" stopOpacity={0} />
+              <linearGradient id="wrapShade0" x1="0" x2="1">
+                <stop offset="0" stopColor="#2A140A" stopOpacity={0.35} />
+                <stop offset="0.3" stopColor="#2A140A" stopOpacity={0} />
                 <stop offset="0.7" stopColor="#2A140A" stopOpacity={0} />
                 <stop offset="1" stopColor="#2A140A" stopOpacity={0.5} />
               </linearGradient>
             </defs>
-            <rect x={0} y={0} width={LW} height={LH} rx={24} fill="url(#wrapShade)" opacity={1 - unwrap} />
+          </svg>
+        )}
+        {f >= flipA + 20 && f < unA + 10 && (
+          <div style={{ position: 'absolute', left: 1240, top: 400, opacity: r(f, flipA + 20, flipA + 40) * (1 - r(f, unA - 10, unA + 6)) }}>
+            <div style={{ fontFamily: serif, fontWeight: 700, fontSize: 104, color: INK }}>발베니 12년</div>
+            <div style={{ fontFamily: display, fontWeight: 700, fontSize: 46, letterSpacing: 10, color: C.amber, marginTop: 6 }}>DOUBLEWOOD</div>
+          </div>
+        )}
+      </AbsoluteFill>
+
+      {/* 라벨: 병이 굴러간 자리에 납작하게 남고, 카메라가 라벨 안으로 들어간다 */}
+      {f >= unA && labelGone < 1 && (
+        <AbsoluteFill style={{ opacity: 1 - labelGone }}>
+          <svg viewBox={`0 0 ${LW} ${LH}`} preserveAspectRatio="none"
+            style={{ position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, overflow: 'visible',
+              filter: `drop-shadow(0 ${6 + 18 * lift}px ${10 + 30 * lift}px rgba(40,25,10,0.28))` }}>
+            <clipPath id="peelClip"><rect x={0} y={-50} width={LW * peel} height={LH + 100} /></clipPath>
+            <g clipPath="url(#peelClip)">
+              <LabelArt id="main" icons={f < rollA} marker={r(f, L(2).to - 45, L(2).to - 15)} scale={labelScale} />
+            </g>
           </svg>
         </AbsoluteFill>
       )}
@@ -397,7 +345,7 @@ export const IntroSketch: React.FC = () => {
               <CaskShape fill={fill} ow={lerp(3, 8, roll)} dw={lerp(1.4, 3.5, roll)} scale={c.s} />
             </g>
           ))}
-          <g opacity={r(f, rollB, rollB + 20) * (1 - r(f, whyA - 10, whyA + 10))} fontFamily={pen} fontSize={70} fill={INK} textAnchor="middle">
+          <g opacity={0.8 * r(f, rollB, rollB + 20) * (1 - r(f, whyA - 10, whyA + 10))} fontFamily={sans} fontWeight={500} fontSize={44} letterSpacing={2} fill={INK} textAnchor="middle">
             <text x={T1.x} y={1040}>첫 번째 캐스크</text>
             <text x={T2.x} y={960}>두 번째 캐스크</text>
           </g>
@@ -412,8 +360,8 @@ export const IntroSketch: React.FC = () => {
               const y = u * u * FLOW.p0[1] + 2 * u * t * FLOW.c[1] + t * t * FLOW.p2[1];
               return <circle key={o} cx={x} cy={y - 16} r={14} fill={BOURBON} />;
             })}
-            <text x={960} y={1040} fontFamily={pen} fontSize={170} fill={C.amber} textAnchor="middle" opacity={why}
-              stroke={PAPER} strokeWidth={14} paintOrder="stroke">왜 굳이?</text>
+            <text x={960} y={1030} fontFamily={serif} fontWeight={700} fontSize={120} fill={C.amber} textAnchor="middle" opacity={why}
+              stroke={PAPER} strokeWidth={16} paintOrder="stroke">왜 굳이?</text>
           </g>
         </svg>
       )}
@@ -443,7 +391,7 @@ export const IntroSketch: React.FC = () => {
             </g>
             <path d={map.toMap(m2)} fill={interpolateColors(m2, [0, 1], ['#A35A22', LAND])} stroke={INK} strokeWidth={8 / zs} strokeLinejoin="round" />
             <circle cx={dx} cy={dy} r={(12 + 36 * (1 - dot)) / zs} fill={C.amber} opacity={dot} />
-            <text x={dx + 28 / zs} y={dy + 16 / zs} fontFamily={pen} fontSize={70 / zs} fill={INK} opacity={town} stroke={LAND} strokeWidth={8 / zs} paintOrder="stroke">더프타운</text>
+            <text x={dx + 28 / zs} y={dy + 16 / zs} fontFamily={sans} fontWeight={500} fontSize={46 / zs} fill={INK} opacity={town} stroke={LAND} strokeWidth={8 / zs} paintOrder="stroke">더프타운</text>
           </g>
         </svg>
       )}
