@@ -83,7 +83,7 @@ export const IntroIllustrated: React.FC = () => {
 
   // ── 타이밍 ──
   const oneDraw = r(f, 6, 145); // 4.6초
-  const oneFill = r(f, 120, 185) * (1 - r(f, L(1).to - 85, L(1).to - 55)); // 가운데로 가며 색이 빠져 선만 남는다
+  const oneFill = r(f, 120, 175);
   const head = r(f, 150, 180) * (1 - r(f, L(1).to - 70, L(1).to - 52));
   const flipA = L(1).to - 50;
   const flip = r(f, flipA, flipA + 40);
@@ -91,16 +91,15 @@ export const IntroIllustrated: React.FC = () => {
   const peelA = L(2).from + 12;
   const peel = r(f, peelA, peelA + 55);
   const botExit = r(f, peelA + 8, peelA + 60);
-  const firstInk = r(f, flipA + 16, flipA + 40);
-  const firstWash = r(f, flipA + 38, flipA + 75);
+  const firstInk = r(f, flipA + 16, flipA + 32);
+  const firstWash = r(f, flipA + 30, flipA + 50);
   const name = r(f, flipA + 62, flipA + 82) * (1 - r(f, peelA - 8, peelA + 8));
   const wordA = peelA + 58;
   const wordB = L(2).to - 20;
   const castA = L(3).from + 10;
   const rollA = L(3).from + 70;
   const rollB = rollA + 95;
-  const whInk = r(f, rollA + 10, rollA + 60);
-  const whWash = r(f, rollA + 40, rollA + 110);
+  const whOp = r(f, rollA + 10, rollA + 50);
   const card = r(f, L(3).from + 175, L(3).from + 200) * (1 - r(f, L(4).from - 10, L(4).from + 10));
   const flow = r(f, L(4).from + 20, L(4).from + 75);
   const tags = r(f, L(4).from + 5, L(4).from + 30) * (1 - r(f, L(5).to - 30, L(5).to - 10));
@@ -110,11 +109,10 @@ export const IntroIllustrated: React.FC = () => {
   const caskMorph = r(f, L(6).from + 8, L(6).from + 40);
   const morphStroke = r(f, L(6).from + 4, L(6).from + 14) * (1 - r(f, L(6).from + 42, L(6).from + 58));
   const caskInkOp = 1 - r(f, L(6).from + 6, L(6).from + 22);
-  const backInk = r(f, L(6).from + 32, L(6).from + 50);
+  const backInk = r(f, L(6).from + 32, L(6).from + 46);
   const toMapA = L(7).from - 10;
   const toMapB = L(7).from + 45;
-  const drain2 = r(f, toMapA - 35, toMapA); // 병과 바의 색이 빠진다
-  const backWash = r(f, L(6).from + 48, L(6).from + 85) * (1 - drain2);
+  const backWash = r(f, L(6).from + 44, L(6).from + 62);
   const m2 = r(f, toMapA, toMapB);
   const mapExtra = r(f, toMapB - 5, toMapB + 30);
   const dot = r(f, toMapB + 15, toMapB + 32);
@@ -122,8 +120,8 @@ export const IntroIllustrated: React.FC = () => {
   const zoom = r(f, toMapB + 20, INTRO_ILLUSTRATED_FRAMES);
 
   // 바(병 장면의 배경): 1을 그릴 때 선만 옅게, 병이 나오며 색이 번지고, 라벨이 커지면 물러난다
-  const barInk = f < L(6).from ? r(f, flipA + 10, flipA + 45) : r(f, L(6).from + 22, L(6).from + 60);
-  const barWash = f < L(6).from ? r(f, flipA + 45, flipA + 95) * (1 - r(f, rollA, rollA + 40)) : r(f, L(6).from + 70, L(6).from + 120) * (1 - drain2);
+  // 배경은 선 단계 없이 색 있는 채로 들어오고 나간다
+  const barOp = f < L(6).from ? r(f, flipA + 10, flipA + 40) * (1 - r(f, rollA + 10, rollA + 45)) : r(f, L(6).from + 15, L(6).from + 45) * (1 - r(f, toMapA, toMapA + 25));
   const barShow = f < rollA + 45 || (f > L(6).from && f < toMapA + 30);
   const barBlur = r(f, peelA, peelA + 50) * (1 - r(f, L(6).from, L(6).from + 30));
 
@@ -150,7 +148,7 @@ export const IntroIllustrated: React.FC = () => {
   const p1 = caskPose(ICON1, CASK1, 1);
   const p2 = caskPose(ICON2, CASK2, 1.3);
   const casksOn = f >= rollA && f < L(6).from + 24;
-  const caskWash = r(f, rollB - 15, rollB + 40) * (1 - drain);
+  const caskWash = r(f, rollB - 25, rollB + 5);
 
   // 지도
   const map = useMemo(() => {
@@ -189,19 +187,19 @@ export const IntroIllustrated: React.FC = () => {
       {/* 바 */}
       {barShow && (
         <div style={{ position: 'absolute', left: -60, top: -140, width: 2040, height: 1360,
-          opacity: 1 - r(f, toMapA, toMapA + 25),
+          opacity: barOp,
           filter: `blur(${3 * barBlur}px) brightness(${1 - 0.25 * barBlur})`, transform: `scale(${1 + 0.04 * r(f, 0, L(2).to)})` }}>
-          <SketchReveal id="bar" src={`${AI}/bar.png`} ink={`${AI}/bar-ink.png`} w={2040} h={1360} inkP={barInk} washP={barWash} seed={3} dir="radial" />
+          <SketchReveal id="bar" src={`${AI}/bar.png`} ink={`${AI}/bar-ink.png`} w={2040} h={1360} inkP={1} washP={1} seed={3} dir="radial" />
         </div>
       )}
 
       {/* 숙성고 */}
       {f >= rollA && f < L(6).from + 60 && (
         <div style={{ position: 'absolute', left: W / 2 - 900, top: H / 2 - 600, width: 1800, height: 1200,
-          opacity: 1 - r(f, L(6).from + 5, L(6).from + 40),
+          opacity: whOp * (1 - r(f, L(6).from + 5, L(6).from + 40)),
           transform: `scale(${1 + 0.05 * r(f, rollA, L(6).from)})`,
           filter: `brightness(${1 - 0.22 * roll - 0.25 * why}) blur(${2 * roll}px)` }}>
-          <SketchReveal id="wh" src={`${AI}/warehouse.png`} ink={`${AI}/warehouse-ink.png`} w={1800} h={1200} inkP={whInk} washP={whWash * (1 - drain)} seed={4} dir="radial" />
+          <SketchReveal id="wh" src={`${AI}/warehouse.png`} ink={`${AI}/warehouse-ink.png`} w={1800} h={1200} inkP={1} washP={1} seed={4} dir="radial" />
         </div>
       )}
 
