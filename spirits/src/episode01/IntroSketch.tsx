@@ -108,7 +108,7 @@ const CaskShape: React.FC<{ fill: string; ow: number; dw: number; scale: number 
 );
 
 /** 병에 붙은 라벨 그림. 아이콘은 굴러 나오기 전까지만 라벨 안에 그린다. */
-const LabelArt: React.FC<{ icons: boolean; marker: number; scale: number; id: string }> = ({ icons, marker, scale, id }) => {
+export const LabelArt: React.FC<{ icons: boolean; marker: number; scale: number; id: string }> = ({ icons, marker, scale, id }) => {
   const iconAt = (ic: typeof ICON1_L, fill: string) => (
     <g transform={`translate(${ic.x} ${ic.y}) rotate(${ic.rot}) scale(${ic.len / 100})`}>
       <CaskShape fill={fill} ow={3 / scale} dw={1.4 / scale} scale={ic.len / 100} />

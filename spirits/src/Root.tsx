@@ -1,5 +1,7 @@
 import React from 'react';
 import { Composition } from 'remotion';
+import { LabelTexture } from './episode01/LabelTexture';
+import { OPENING_ROLL_FRAMES, OpeningRoll } from './episode01/OpeningRoll';
 import { StyleFrame } from './StyleFrame';
 import { Depth25Test } from './Depth25Test';
 import { SketchTest } from './sketch/SketchTest';
@@ -9,6 +11,8 @@ import { TOTAL_FRAMES } from './episode01/timeline';
 
 export const Root: React.FC = () => (
   <>
+    <Composition id="OpeningRoll" component={OpeningRoll} durationInFrames={OPENING_ROLL_FRAMES} fps={30} width={1920} height={1080} />
+    <Composition id="LabelTexture" component={LabelTexture} durationInFrames={1} fps={30} width={1230} height={1717} />
     <Composition id="IntroSketch" component={IntroSketch} durationInFrames={INTRO_SKETCH_FRAMES} fps={30} width={1920} height={1080} />
     <Composition id="SketchTest" component={SketchTest} durationInFrames={900} fps={30} width={1920} height={1080} />
     <Composition id="Depth25Test" component={Depth25Test} durationInFrames={360} fps={30} width={1920} height={1080} />
