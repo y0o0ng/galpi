@@ -13,6 +13,7 @@ import { ease } from '../parts/shapes';
 import { LINES } from './timeline';
 import { SketchReveal } from './CaskScene';
 import outline from './bottle-outline.json';
+import caskOutlines from './cask-outlines.json';
 
 const W = 1920;
 const H = 1080;
@@ -69,10 +70,11 @@ const Wobble: React.FC<{ id: string; f: number; scale?: number }> = ({ id, f, sc
 const LabelOnGlass: React.FC<{ curve: number; bare?: boolean }> = ({ curve, bare }) => (
   <div style={{ position: 'absolute', inset: 0 }}>
     <Img src={staticFile(bare ? 'media/ep01/label-drawn-bare.png' : 'media/ep01/label-drawn.png')}
-      style={{ width: '100%', height: '100%', display: 'block', filter: 'sepia(0.25) contrast(0.95)' }} />
+      style={{ width: '100%', height: '100%', display: 'block', filter: 'url(#labelInk) sepia(0.3) contrast(0.92)' }} />
     <div style={{ position: 'absolute', inset: 0, opacity: curve,
       background: 'linear-gradient(90deg, rgba(40,20,8,0.55), rgba(40,20,8,0) 28%, rgba(255,245,225,0.18) 45%, rgba(40,20,8,0) 62%, rgba(40,20,8,0.6))' }} />
-    <Img src={staticFile(`${AI}/wash.png`)} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', mixBlendMode: 'multiply', opacity: 0.18 }} />
+    <Img src={staticFile(`${AI}/wash.png`)} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', mixBlendMode: 'multiply', opacity: 0.32 }} />
+    <div style={{ position: 'absolute', inset: 0, boxShadow: 'inset 0 0 36px rgba(110,60,20,0.45)' }} />
   </div>
 );
 
@@ -81,7 +83,7 @@ export const IntroIllustrated: React.FC = () => {
 
   // ── 타이밍 ──
   const oneDraw = r(f, 6, 145); // 4.6초
-  const oneFill = r(f, 120, 185);
+  const oneFill = r(f, 120, 185) * (1 - r(f, L(1).to - 85, L(1).to - 55)); // 가운데로 가며 색이 빠져 선만 남는다
   const head = r(f, 150, 180) * (1 - r(f, L(1).to - 70, L(1).to - 52));
   const flipA = L(1).to - 50;
   const flip = r(f, flipA, flipA + 40);
@@ -89,7 +91,9 @@ export const IntroIllustrated: React.FC = () => {
   const peelA = L(2).from + 12;
   const peel = r(f, peelA, peelA + 55);
   const botExit = r(f, peelA + 8, peelA + 60);
-  const name = r(f, flipA + 30, flipA + 55) * (1 - r(f, peelA - 8, peelA + 8));
+  const firstInk = r(f, flipA + 16, flipA + 40);
+  const firstWash = r(f, flipA + 38, flipA + 75);
+  const name = r(f, flipA + 62, flipA + 82) * (1 - r(f, peelA - 8, peelA + 8));
   const wordA = peelA + 58;
   const wordB = L(2).to - 20;
   const castA = L(3).from + 10;
@@ -101,11 +105,16 @@ export const IntroIllustrated: React.FC = () => {
   const flow = r(f, L(4).from + 20, L(4).from + 75);
   const tags = r(f, L(4).from + 5, L(4).from + 30) * (1 - r(f, L(5).to - 30, L(5).to - 10));
   const why = r(f, L(5).from + 35, L(5).from + 60) * (1 - r(f, L(5).to - 20, L(5).to));
-  const conv = r(f, L(5).to - 10, L(6).from + 30); // 캐스크가 가운데로 모여 사라짐
-  const backInk = r(f, L(6).from - 10, L(6).from + 30);
-  const backWash = r(f, L(6).from + 15, L(6).from + 70);
+  // 캐스크 → 병: 색이 빠지고, 잉크 외곽선이 병으로 모핑하고, 병에 다시 색이 번진다
+  const drain = r(f, L(5).to - 15, L(6).from + 10);
+  const caskMorph = r(f, L(6).from + 8, L(6).from + 40);
+  const morphStroke = r(f, L(6).from + 4, L(6).from + 14) * (1 - r(f, L(6).from + 42, L(6).from + 58));
+  const caskInkOp = 1 - r(f, L(6).from + 6, L(6).from + 22);
+  const backInk = r(f, L(6).from + 32, L(6).from + 50);
   const toMapA = L(7).from - 10;
   const toMapB = L(7).from + 45;
+  const drain2 = r(f, toMapA - 35, toMapA); // 병과 바의 색이 빠진다
+  const backWash = r(f, L(6).from + 48, L(6).from + 85) * (1 - drain2);
   const m2 = r(f, toMapA, toMapB);
   const mapExtra = r(f, toMapB - 5, toMapB + 30);
   const dot = r(f, toMapB + 15, toMapB + 32);
@@ -113,8 +122,8 @@ export const IntroIllustrated: React.FC = () => {
   const zoom = r(f, toMapB + 20, INTRO_ILLUSTRATED_FRAMES);
 
   // 바(병 장면의 배경): 1을 그릴 때 선만 옅게, 병이 나오며 색이 번지고, 라벨이 커지면 물러난다
-  const barInk = r(f, flipA + 10, flipA + 45);
-  const barWash = Math.max(r(f, flipA + 5, flipA + 70) * (1 - r(f, rollA, rollA + 40)), backWash * (1 - r(f, toMapA, toMapA + 25)));
+  const barInk = f < L(6).from ? r(f, flipA + 10, flipA + 45) : r(f, L(6).from + 22, L(6).from + 60);
+  const barWash = f < L(6).from ? r(f, flipA + 45, flipA + 95) * (1 - r(f, rollA, rollA + 40)) : r(f, L(6).from + 70, L(6).from + 120) * (1 - drain2);
   const barShow = f < rollA + 45 || (f > L(6).from && f < toMapA + 30);
   const barBlur = r(f, peelA, peelA + 50) * (1 - r(f, L(6).from, L(6).from + 30));
 
@@ -136,14 +145,12 @@ export const IntroIllustrated: React.FC = () => {
     const cx = mix(sx, to.x + to.w / 2, roll);
     const cy = mix(sy, to.y + to.h / 2, roll) - Math.sin(roll * Math.PI) * 30;
     const s = mix(s0, 1, roll);
-    // 가운데로 모여 사라질 때
-    const gx = mix(cx, W / 2, conv);
-    const gy = mix(cy, H / 2 + 60, conv);
-    return { x: gx, y: gy, s: s * (1 - 0.7 * conv), rot: (1 - roll) * -25 * turns, op: 1 - r(f, L(6).from - 5, L(6).from + 30) };
+    return { x: cx, y: cy, s, rot: (1 - roll) * -25 * turns };
   };
   const p1 = caskPose(ICON1, CASK1, 1);
   const p2 = caskPose(ICON2, CASK2, 1.3);
-  const casksOn = f >= rollA && f < L(6).from + 32;
+  const casksOn = f >= rollA && f < L(6).from + 24;
+  const caskWash = r(f, rollB - 15, rollB + 40) * (1 - drain);
 
   // 지도
   const map = useMemo(() => {
@@ -156,6 +163,10 @@ export const IntroIllustrated: React.FC = () => {
       south: [...units.England, ...units.Wales].map(ring),
       dufftown: projection(DUFFTOWN) as [number, number],
       toMap: morph(BOTTLE_D, mainland, { maxSegmentLength: 3 }) as (t: number) => string,
+      caskToBottle: [
+        { o: caskOutlines.bourbon, c: CASK1 },
+        { o: caskOutlines.sherry, c: CASK2 },
+      ].map(({ o, c }) => morph(`M ${o.points.map(([x, y]) => `${(c.x + x * c.w).toFixed(1)} ${(c.y + y * c.h).toFixed(1)}`).join(' L ')} Z`, BOTTLE_D, { maxSegmentLength: 4 }) as (t: number) => string),
     };
   }, []);
   const [dx, dy] = map.dufftown;
@@ -187,10 +198,10 @@ export const IntroIllustrated: React.FC = () => {
       {/* 숙성고 */}
       {f >= rollA && f < L(6).from + 60 && (
         <div style={{ position: 'absolute', left: W / 2 - 900, top: H / 2 - 600, width: 1800, height: 1200,
-          opacity: 1 - r(f, L(6).from, L(6).from + 50),
+          opacity: 1 - r(f, L(6).from + 5, L(6).from + 40),
           transform: `scale(${1 + 0.05 * r(f, rollA, L(6).from)})`,
           filter: `brightness(${1 - 0.22 * roll - 0.25 * why}) blur(${2 * roll}px)` }}>
-          <SketchReveal id="wh" src={`${AI}/warehouse.png`} ink={`${AI}/warehouse-ink.png`} w={1800} h={1200} inkP={whInk} washP={whWash} seed={4} dir="radial" />
+          <SketchReveal id="wh" src={`${AI}/warehouse.png`} ink={`${AI}/warehouse-ink.png`} w={1800} h={1200} inkP={whInk} washP={whWash * (1 - drain)} seed={4} dir="radial" />
         </div>
       )}
 
@@ -239,8 +250,8 @@ export const IntroIllustrated: React.FC = () => {
       {firstBottle && (
         <div style={{ position: 'absolute', left: BX, top: BOT.top, width: BW, height: BOT.h,
           transform: `perspective(1400px) translateX(${botExit * 1250}px) rotate(${botExit * 9}deg) rotateY(${botRot}deg)`,
-          filter: `drop-shadow(0 20px 30px rgba(30,15,5,0.4))` }}>
-          <Img src={staticFile(`${AI}/bottle.png`)} style={{ width: '100%', height: '100%' }} />
+          filter: `drop-shadow(0 20px 30px rgba(30,15,5,${0.4 * firstWash}))` }}>
+          <SketchReveal id="b1" src={`${AI}/bottle.png`} ink={`${AI}/bottle-ink.png`} w={BW} h={BOT.h} inkP={firstInk} washP={firstWash} seed={6} />
         </div>
       )}
       <div style={{ position: 'absolute', left: 1300, top: 420, opacity: name, transform: `translateX(${(1 - name) * 30}px)` }}>
@@ -250,7 +261,7 @@ export const IntroIllustrated: React.FC = () => {
 
       {/* 라벨 */}
       {labelOn && (
-        <div style={{ position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, opacity: 1 - labelFade,
+        <div style={{ position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, opacity: (1 - labelFade) * (f < peelA ? firstWash : 1),
           transform: `perspective(1400px) rotateY(${f < peelA ? botRot : Math.sin(peel * Math.PI) * -14}deg) scaleX(${mix(0.9, 1, peel)})`,
           boxShadow: `0 ${8 + 22 * peel}px ${14 + 40 * peel}px rgba(30,15,5,${0.25 + 0.2 * peel})`, borderRadius: 6, overflow: 'hidden' }}>
           <LabelOnGlass curve={1 - peel} bare={f >= rollA} />
@@ -269,15 +280,23 @@ export const IntroIllustrated: React.FC = () => {
         { p: p1, c: CASK1, src: 'cask-bourbon', id: 'k1' },
         { p: p2, c: CASK2, src: 'cask-sherry', id: 'k2' },
       ].map(({ p, c, src, id }) => (
-        <div key={id} style={{ position: 'absolute', left: p.x - c.w / 2, top: p.y - c.h / 2, width: c.w, height: c.h, opacity: p.op,
-          transform: `scale(${p.s}) rotate(${p.rot}deg)`, filter: `drop-shadow(0 ${24 * roll}px ${30 * roll}px rgba(30,15,5,0.45))` }}>
-          <Img src={staticFile(`${AI}/${src}.png`)} style={{ width: '100%', height: '100%' }} />
+        <div key={id} style={{ position: 'absolute', left: p.x - c.w / 2, top: p.y - c.h / 2, width: c.w, height: c.h, opacity: caskInkOp,
+          transform: `scale(${p.s}) rotate(${p.rot}deg)`, filter: `drop-shadow(0 ${24 * caskWash}px ${30 * caskWash}px rgba(30,15,5,0.45))` }}>
+          <SketchReveal id={id} src={`${AI}/${src}.png`} ink={`${AI}/${src}-ink.png`} w={c.w} h={c.h} inkP={1} washP={caskWash} seed={id === 'k1' ? 7 : 11} />
         </div>
       ))}
+      {morphStroke > 0 && (
+        <svg width={W} height={H} style={{ position: 'absolute', inset: 0, opacity: morphStroke }}>
+          <defs><Wobble id="cmWob" f={f} scale={5} /></defs>
+          {map.caskToBottle.map((fn, i) => (
+            <path key={i} d={fn(caskMorph)} fill="none" stroke={INK} strokeWidth={5} strokeLinejoin="round" filter="url(#cmWob)" />
+          ))}
+        </svg>
+      )}
 
       {/* 옮기기 */}
       {flow > 0 && f < L(6).from && (
-        <svg width={W} height={H} style={{ position: 'absolute', inset: 0, overflow: 'visible', opacity: 1 - conv }}>
+        <svg width={W} height={H} style={{ position: 'absolute', inset: 0, overflow: 'visible', opacity: 1 - drain }}>
           <defs><Wobble id="flowWob" f={f} /></defs>
           <g filter="url(#flowWob)">
             <path d="M 400 330 C 600 60, 1280 40, 1440 300" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - flow} fill="none" stroke="#C9822E" strokeWidth={26} strokeLinecap="round" opacity={0.6} />
@@ -303,8 +322,8 @@ export const IntroIllustrated: React.FC = () => {
 
       {/* 두 번째 병: 캐스크가 모인 자리에서 선부터 그려진다 */}
       {secondBottle && (
-        <div style={{ position: 'absolute', left: BX, top: BOT.top, width: BW, height: BOT.h, opacity: 1 - r(f, toMapA, toMapA + 12),
-          filter: 'drop-shadow(0 20px 30px rgba(30,15,5,0.4))' }}>
+        <div style={{ position: 'absolute', left: BX, top: BOT.top, width: BW, height: BOT.h, opacity: 1 - r(f, toMapA - 2, toMapA + 16),
+          filter: `drop-shadow(0 20px 30px rgba(30,15,5,${0.4 * backWash}))` }}>
           <SketchReveal id="b2" src={`${AI}/bottle.png`} ink={`${AI}/bottle-ink.png`} w={BW} h={BOT.h} inkP={backInk} washP={backWash} seed={6} />
           <div style={{ position: 'absolute', left: ON_BOTTLE.x - BX, top: ON_BOTTLE.y - BOT.top, width: ON_BOTTLE.w, height: ON_BOTTLE.h, opacity: backWash }}>
             <LabelOnGlass curve={1} />
@@ -325,7 +344,7 @@ export const IntroIllustrated: React.FC = () => {
                 <path key={i} d={d} fill="#D9B984" fillOpacity={0.45} stroke={INK} strokeWidth={2.5 / zs} strokeLinejoin="round" opacity={0.85} />
               ))}
             </g>
-            <g clipPath="url(#landClip)">
+            <g clipPath="url(#landClip)" opacity={r(f, toMapB - 10, toMapB + 35)}>
               <image href={staticFile(`${AI}/wash.png`)} x={W / 2 - 700} y={0} width={1400} height={H} preserveAspectRatio="xMidYMid slice"
                 style={{ filter: `brightness(${mix(0.75, 1.1, m2)}) saturate(${mix(1.1, 0.7, m2)})` }} />
             </g>
@@ -339,6 +358,13 @@ export const IntroIllustrated: React.FC = () => {
           background: 'rgba(237,227,204,0.94)', padding: '8px 20px', borderRadius: 10, boxShadow: '0 6px 18px rgba(40,25,10,0.25)',
           fontFamily: sans, fontWeight: 500, fontSize: 42, color: INK }}>더프타운</div>
       )}
+
+      <svg width={0} height={0} style={{ position: 'absolute' }}>
+        <filter id="labelInk">
+          <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves={2} seed={2} />
+          <feDisplacementMap in="SourceGraphic" scale={3.5} />
+        </filter>
+      </svg>
 
       {/* 종이 결 */}
       <svg width={W} height={H} style={{ position: 'absolute', inset: 0, opacity: 0.18, mixBlendMode: 'multiply' }}>
