@@ -21,7 +21,8 @@ EDGE = "-\\|/"                              # line at 0, 45, 90, 135 degrees (y 
 
 BASE = dict(cell=(8, 12), font=BOLD, size=12, ramp="short", edges="loose", bg=0.0, dots=False,
             color="source", tint=(0.62, 0.86, 0.85), glow=0.0, gain=1.5, gamma=1.0,
-            stroke=None, cover_gamma=1.0, bg_mode="cell", crt=None)
+            stroke=None, cover_gamma=1.0, bg_mode="cell", crt=None,
+            lift=0.0, dark=0.08)
 
 
 def atlas(chars, cell, font_path, size):
@@ -106,7 +107,12 @@ def render(img, look):
     lo, hi = np.percentile(b, [1, 99.5])
     b = np.clip((b - lo) / max(hi - lo, 1e-6), 0, 1) ** L["gamma"]
     # brightness -> the glyph whose measured coverage is nearest the target
-    target = b ** L["cover_gamma"] * cov[-1]
+    # lift: every cell above the dark threshold starts at least this far up the coverage scale,
+    # so the mid-darks get real glyphs (r c v +) instead of thin ': ;'.
+    t = b ** L["cover_gamma"]
+    if L["lift"]:
+        t = np.where(b > L["dark"], L["lift"] + (1 - L["lift"]) * t, 0.0)
+    target = t * cov[-1]
     idx = np.abs(target[..., None] - cov[None, None, :]).argmin(-1)
 
     on, which = cell_edges(img, L["cell"], L["edges"])
@@ -132,6 +138,8 @@ def render(img, look):
                  rgb / np.maximum(rgb.max(-1, keepdims=True), 1e-3)) * 0.16
         fg = np.where(dark[..., None], np.maximum(fg, floor), fg)
 
+    mid = [chars.index(c) for c in "+rcvix" if c in chars]
+    render.mid_share = float(np.isin(idx, mid).mean())
     m = masks[idx][..., None]                                   # rows, cols, ch, cw, 1
     bgc = background(base, b, hue, L)
     bg = (bgc * L["bg"])[:, :, None, None, :]
@@ -278,6 +286,11 @@ def main():
     sheet([("ref2 mono", render(img, REF2)), ("ref2 color", render(img, COLOR_REF2)),
            ("ref3 fine color", render(img, REF3))], OUT / "B-families.png", scale=0.45)
 
+    CTRL = dict(stroke=0.45, cover_gamma=0.75, ramp="ref2", edges="strict", dots=True, bg=0.0, crt=dict(strength=1.0))
+    MIDS = mids = [("control", CTRL), ("gamma .6", {**CTRL, "cover_gamma": 0.6}), ("gamma .5", {**CTRL, "cover_gamma": 0.5}),
+            ("lift .15", {**CTRL, "lift": 0.15}), ("lift .25", {**CTRL, "lift": 0.25}),
+            ("lift .15 + gamma .6", {**CTRL, "lift": 0.15, "cover_gamma": 0.6})]
+    CTRL_HERO = CTRL
     # ---- D: background strength, background method, phosphor glow
     S7 = STEPS[6][1]
     def cap(c, l, im=None):
@@ -305,6 +318,21 @@ def main():
                       ("crt+scan", {**HC, "bg": 0.0, "crt": dict(strength=1.2, scan=0.35)})]
         sheet([(c, render(himg, l)) for c, l in hero_looks], OUT / "D-hero.png", scale=0.45)
         sheet([(c, render(himg, l)[500:940, 300:780]) for c, l in hero_looks], OUT / "D-hero-crops.png", scale=1.0)
+        HE = {**CTRL_HERO, "stroke": 0.55}
+        sheet([(c, render(himg, {**HE, **{k: v for k, v in l.items() if k in ("lift", "cover_gamma")}})[500:940, 300:780])
+               for c, l in MIDS], OUT / "E-mid-hero.png", scale=1.0)
+
+    # ---- E: mid-dark curve on the control look (source color, ref2 glyphs, glow)
+    chars = ramp("ref2", (8, 12), BOLD, 12)[0]
+    E = []
+    for c, l in mids:
+        im = render(img, l)
+        E.append((f"{c} e={tonal_error(img, im, (8, 12)):.3f} mid={render.mid_share:.0%}", im))
+    sheet(E, OUT / "E-mid.png", scale=0.3)
+    sheet([(c.split(" e=")[0], im[700:1100, 380:800]) for c, im in E], OUT / "E-mid-crops.png", scale=1.0)
+    if a.ref2:
+        R = [(c, render(src, l)) for c, l in mids]
+        sheet([("reference", ref8)] + [(c, im) for c, im in R], OUT / "E-mid-ref2.png", scale=0.4)
 
     others = [ROOT / "images" / n for n in ("torii-sunset.png", "pond-lantern.png", "torii-noon.png")]
     others = [o for o in others if o.exists()]
