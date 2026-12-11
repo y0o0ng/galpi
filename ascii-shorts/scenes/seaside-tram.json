@@ -123,5 +123,6 @@
     "gap": 0.6,
     "gap_px": 8
   },
-  "night": true
+  "night": true,
+  "saturation": 1.3
 }

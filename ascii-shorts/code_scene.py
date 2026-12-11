@@ -6,7 +6,8 @@ scenes/<name>.json:
    "stack": ["<back>", ..., "<front>"],          full-frame layers, back to front
    "effects": [{"type": "daycycle"}, {"type": "pass", "image": "tram", "behind": "town", ...}, ...],
    "depth": {"far": 0, "near": 1, "soften": 0.6, "contrast": 0.35, "haze_max": 0.3, "air": 8},   optional
-   "separation": {"gap": 0.6, "gap_px": 8}}   optional
+   "separation": {"gap": 0.6, "gap_px": 8},   optional
+   "saturation": 1.25}   optional: colors pushed away from gray, brightness kept
 
 Separation, along the outlines the layers give exactly: gap darkens what lies just behind a
 nearer layer's (or sprite's) edge, softly, like the line an illustrator leaves
@@ -174,6 +175,11 @@ class CodeScene:
         for e in self.effects:
             if e.stage == "over":
                 e.apply(f)
+        sat = self.spec.get("saturation", 1.0)
+        if sat != 1.0:
+            # generated pictures come out pastel, and the bright glyphs bleach further
+            g = (f.rgb @ LUM)[..., None]
+            f.rgb = np.maximum(g + (f.rgb - g) * sat, 0)
         if self.depth_cfg:
             layer = np.where(f.solid > 0.5, self.depth_cfg["near"], self.depth_cfg["far"]).astype(np.int8)
         else:
