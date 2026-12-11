@@ -52,7 +52,8 @@ def desaturate(c, amount):
 class Engine:
     def __init__(self, S):
         self.S = S
-        P = S.preset
+        self.preset = P = S.preset
+        self.layers_used = S.layers_used
         work = ROOT / "work" / S.name
         self.plate = np.asarray(cover(Image.open(work / "background.png").convert("RGB"), PW, PH), np.float32) / 255
         self.py, self.px = np.mgrid[0:PH, 0:PW].astype(np.float32) + 0.5

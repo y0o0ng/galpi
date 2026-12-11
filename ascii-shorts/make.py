@@ -18,11 +18,18 @@ _E = _R = _panel = None
 
 
 def setup(scene_path, preset_name):
-    from scene import Scene, load_preset
-    from animate import Engine
+    """③ for the scene (the still-picture engine, or a generated clip) and ④ calibrated on it."""
+    import json
+    from scene import load_preset
     from ascii import Ascii
     preset = load_preset(preset_name)
-    E = Engine(Scene(scene_path, preset))
+    if json.loads(pathlib.Path(scene_path).read_text()).get("clip"):
+        from clip import Clip
+        E = Clip(scene_path, preset)
+    else:
+        from scene import Scene
+        from animate import Engine
+        E = Engine(Scene(scene_path, preset))
     return E, Ascii(preset, E.rest())
 
 
@@ -32,7 +39,7 @@ def init_measure(scene_path, preset_name):
 
 
 def measure(i):
-    return _R.measure(_E.frame(i / _E.S.preset["fps"]), _E.S.layers_used)
+    return _R.measure(_E.frame(i / _E.preset["fps"]), _E.layers_used)
 
 
 def init_finish(preset_name, frames):
@@ -66,9 +73,10 @@ def main():
     name = pathlib.Path(a.scene).stem
     work = ROOT / "work" / name
     py = sys.executable
-    if not (work / "background.png").exists() or not (work / "hero.png").exists():
+    clip = __import__("json").loads(pathlib.Path(a.scene).read_text()).get("clip")
+    if not clip and (not (work / "background.png").exists() or not (work / "hero.png").exists()):
         subprocess.run([py, str(ROOT / "source.py"), a.scene], check=True)
-    if not (work / "labels.npz").exists():
+    if not clip and not (work / "labels.npz").exists():
         subprocess.run([py, str(ROOT / "analyze.py"), a.scene], check=True)
     from scene import load_preset
     preset = load_preset(a.preset)
@@ -82,7 +90,7 @@ def main():
         init_finish(a.preset, frames)
         for s in a.stills.split(","):
             i = int(float(s) * preset["fps"])
-            parts = R.choose(R.measure(E.frame(i / preset["fps"]), E.S.layers_used))
+            parts = R.choose(R.measure(E.frame(i / preset["fps"]), E.layers_used))
             img = np.frombuffer(finish_frame((i, parts)), np.uint8).reshape(H, W, 3)
             Image.fromarray(img).save(out.with_name(f"{out.stem}-{s}s.png"))
         return
@@ -91,7 +99,14 @@ def main():
     ctx = mp.get_context("fork")
     with ctx.Pool(n // 2, init_measure, (a.scene, a.preset)) as pa, \
          ctx.Pool(n - n // 2, init_finish, (a.preset, frames)) as pb:
-        chosen = ((i, R.choose(m)) for i, m in enumerate(pa.imap(measure, range(frames), chunksize=2)))
+        # Glyph choice remembers earlier frames. One warm-up pass over the whole loop (on cached
+        # measurements, it is cheap) leaves the memory where the last frame does, so frame 0
+        # continues from frame N-1 and the loop seam holds the same glyphs.
+        measured = list(pa.imap(measure, range(frames), chunksize=2))
+        print("measured", flush=True)
+        for m in measured:
+            R.choose(m)
+        chosen = ((i, R.choose(m)) for i, m in enumerate(measured))
         for k, img in enumerate(pb.imap(finish_frame, chosen, chunksize=2)):
             ff.stdin.write(img)
             if k % 150 == 0:
