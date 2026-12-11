@@ -120,6 +120,7 @@
     "near": 1,
     "soften": 0.6,
     "contrast": 0.35,
-    "haze": 0.35
+    "haze_max": 0.3,
+    "air": 8
   }
 }

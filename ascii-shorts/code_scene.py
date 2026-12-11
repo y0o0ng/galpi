@@ -5,14 +5,17 @@ scenes/<name>.json:
    "images": {"<name>": {"prompt": "...", "size": "1024x1536", "transparent": true}, ...},
    "stack": ["<back>", ..., "<front>"],          full-frame layers, back to front
    "effects": [{"type": "daycycle"}, {"type": "pass", "image": "tram", "behind": "town", ...}, ...],
-   "depth": {"far": 0, "near": 1, "soften": 0.6, "contrast": 0.35, "haze": 0.35}}   optional
+   "depth": {"far": 0, "near": 1, "soften": 0.6, "contrast": 0.35, "haze_max": 0.3, "air": 8}}   optional
 
 Depth: glyph size changes only where the picture is really cut, along a layer's own outline:
 what shows of the backdrop (sky, sea) is drawn in the far cells, the layers and sprites in the
 near ones. Inside a layer, distance is continuous (a road running back to a track): a depth model
 gives it per pixel, and the farther a pixel the softer, flatter and the more it takes the color
 of the sky at the horizon (aerial perspective: the air between lightens distant things, it does
-not darken them; at dusk they take the dusk).
+not darken them; at dusk they take the dusk). The model gives inverse distance (0 = infinitely
+far), so haze builds with distance turned back from it: haze_max x (1 - exp(-(distance - 1) / air)),
+in units of the nearest part of the layers, and never passes haze_max. A street's houses a few times farther than the road take a
+little; only what is really far takes much.
 
 The first layer of the stack is the backdrop. If it is opaque, it is a sky-and-sea plate: its
 horizon (the row where brightness jumps most) splits sky from sea. If it is transparent, there
@@ -104,10 +107,13 @@ class CodeScene:
             d = depth_map(Image.fromarray((np.clip(still, 0, 1) * 255).astype(np.uint8)))
             np.save(cache, d)
         lo, hi = np.percentile(d[self.cover > 0.5], [5, 95])
-        self.far = np.clip((hi - d) / max(hi - lo, 1e-6), 0, 1).astype(np.float32)   # 0 near .. 1 far
+        self.far = np.clip((hi - d) / max(hi - lo, 1e-6), 0, 1).astype(np.float32)   # order only: 0 near .. 1 far
         c = self.depth_cfg
+        dist = hi / np.maximum(d, 1e-3)                                    # 1 at the near layers, grows to the horizon
+        cap = c.get("haze_max", 0.3)
+        self.haze_field = np.clip(cap * (1 - np.exp(-np.maximum(dist - 1, 0) / c.get("air", 8))), 0, cap).astype(np.float32)
+        self.haze_w = self.haze_field[..., None]
         w = self.far[..., None]
-        self.haze_w = (w * c.get("haze", 0.35)).astype(np.float32)
         for k in self.above:
             rgb = self.layer_rgb[k]
             soft = np.stack([blur(rgb[..., i], 3) for i in range(3)], -1)
@@ -115,11 +121,12 @@ class CodeScene:
             mean = np.stack([blur(rgb[..., i], 24) for i in range(3)], -1)
             self.layer_rgb[k] = (mean + (rgb - mean) * (1 - c.get("contrast", 0.35) * w)).astype(np.float32)
 
-    def far_at(self, row):
-        """How far a sprite running along this row is (the layers' depth there, in the middle)."""
+    def haze_at(self, row):
+        """How much haze a sprite running along this row takes (the layers' there, in the middle)."""
         if not self.depth_cfg:
             return 0.0
-        return float(np.median(self.far[row, PW // 4:3 * PW // 4][self.cover[row, PW // 4:3 * PW // 4] > 0.5]))
+        m = slice(PW // 4, 3 * PW // 4)
+        return float(np.median(self.haze_field[row, m][self.cover[row, m] > 0.5]))
 
     def ground(self, k):
         """The row in the middle of the frame below which layer k stays solid (a track, a ridge):

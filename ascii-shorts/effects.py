@@ -261,7 +261,7 @@ class Pass(Effect):
         ys = np.arange(self.h)[:, None] / self.h
         win = (self.img[..., 2] > self.img[..., 0] + 0.05) & (lum > 0.45) & (ys > 0.2) & (ys < 0.6) & (self.a[..., 0] > 0.5)
         # as far as the layers are where it runs: the same haze as a layer pixel at that depth
-        self.haze_w = scene.far_at(self.line) * scene.depth_cfg.get("haze", 0.35) if scene.depth_cfg else 0.0
+        self.haze_w = scene.haze_at(self.line)
         # its windows light up at dusk: a warm surface light shaped like the glass, one per direction
         wc = cfg.get("window_color", [1.0, 0.78, 0.45])
         self.windows = {1: Light({"shape": "mask", "mask": win}, wc, scene.preset["light"], "surface"),
