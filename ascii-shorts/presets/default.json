@@ -132,22 +132,43 @@
     "lines": 120
   },
   "light": {
-    "fill": 0.3,
-    "rim": 0.18,
-    "body": 1.6,
-    "core": 0.2,
-    "white": 0.85,
-    "core_gain": 0.7,
-    "halo": 0.6,
-    "halo_min": 8,
-    "halo_gain": 0.5,
-    "sparkle": 1.2,
     "point": 0.5,
-    "rim_min": 5,
-    "blend": 0.55,
-    "surface_gain": 1.0,
-    "surface_core": 0.1,
-    "surface_white": 0.15,
-    "surface_halo": 0.15
+    "lens": {
+      "fill": 0.3,
+      "rim": 0.18,
+      "rim_min": 5,
+      "body": 1.6,
+      "core": 0.2,
+      "blend": 0.55,
+      "white": 0.85,
+      "core_gain": 0.7,
+      "halo": 0.6,
+      "halo_min": 8,
+      "halo_gain": 0.5,
+      "sparkle": 1.2
+    },
+    "surface": {
+      "body": 1.0,
+      "core": 0.2,
+      "blend": 0.55,
+      "white": 0.15,
+      "core_gain": 0.1,
+      "halo": 0.6,
+      "halo_min": 8,
+      "halo_gain": 0.15,
+      "sparkle": 0
+    },
+    "orb": {
+      "body": 1.5,
+      "core": 0.45,
+      "blend": 0.6,
+      "white": 0.8,
+      "core_gain": 1.0,
+      "halo": 6.0,
+      "halo_min": 8,
+      "halo_gain": 0.9,
+      "sparkle": 0,
+      "soft": 0.35
+    }
   }
 }

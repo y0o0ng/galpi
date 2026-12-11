@@ -64,21 +64,23 @@ class DayCycle(Effect):
 
 
 class Sun(Effect):
-    """At sunset a sun sinks toward the horizon at x, with a glitter path down the sea."""
+    """At sunset a sun (an orb light, lights.py) sinks toward the horizon at x, hidden below it,
+    its halo falling half as strong on the sea; a glitter path runs down the sea under it."""
 
     def __init__(self, scene, cfg):
         super().__init__(scene, cfg)
         self.x = cfg.get("x", 0.68) * PW
+        self.light = Light({"shape": "disc", "r": cfg.get("r", 0.035) * PW}, cfg.get("color", [1.0, 0.72, 0.3]),
+                           scene.preset["light"], "orb")
+        self.halo_clip = scene.sky_mask + (1 - scene.sky_mask) * 0.5
 
     def apply(self, f):
         s = f.dusk
         if s <= 0:
             return
         hz = self.S.horizon
-        sy = hz - 40 - 160 * (1 - s)
-        r = radial(self.x, sy, f.x, f.y)
-        f.rgb = f.rgb + (s * (np.exp(-(r / 26) ** 2) * 2.6 + np.exp(-r / 160) * 0.35))[..., None] \
-            * np.array([1.0, 0.62, 0.28], np.float32) * f.sky
+        sy = hz - 8 - 200 * (1 - s)                     # at the deepest sunset it sits on the horizon
+        self.light.draw(f, (self.x, sy), s, clip=f.sky, halo_clip=self.halo_clip)
         path = np.exp(-((f.x - self.x) / (40 + 0.5 * (f.y - hz).clip(0))) ** 2) * (1 - f.sky[..., 0])
         f.glint = f.glint + path * s * 1.3
 
@@ -216,8 +218,8 @@ class Pass(Effect):
         win = (self.img[..., 2] > self.img[..., 0] + 0.05) & (lum > 0.45) & (ys > 0.2) & (ys < 0.6) & (self.a[..., 0] > 0.5)
         # its windows light up at dusk: a warm surface light shaped like the glass, one per direction
         wc = cfg.get("window_color", [1.0, 0.78, 0.45])
-        self.windows = {1: Light({"shape": "mask", "mask": win}, wc, scene.preset["light"], profile="surface"),
-                        -1: Light({"shape": "mask", "mask": win[:, ::-1]}, wc, scene.preset["light"], profile="surface")}
+        self.windows = {1: Light({"shape": "mask", "mask": win}, wc, scene.preset["light"], "surface"),
+                        -1: Light({"shape": "mask", "mask": win[:, ::-1]}, wc, scene.preset["light"], "surface")}
         # headlight: an ellipse on the sprite, given in fractions of the sprite (facing right)
         hl = cfg.get("headlight")
         if hl:
@@ -279,7 +281,7 @@ class Panel(Effect):
     def __init__(self, scene, cfg):
         super().__init__(scene, cfg)
         shape, self.at = in_frame({"shape": "rect", "rect": cfg["rect"]})
-        self.light = Light(shape, cfg.get("color"), scene.preset["light"], profile="surface")
+        self.light = Light(shape, cfg.get("color"), scene.preset["light"], "surface")
         self.light.bake(scene.layer_rgb[cfg["layer"]], self.at)
         fl = cfg.get("flicker")
         self.bursts = []

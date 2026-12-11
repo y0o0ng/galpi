@@ -21,7 +21,10 @@ strength over time. Everything else follows from the body, through the signed di
 
 A small body is a point light: its core is one cell and its halo reaches the neighbours,
 which reads as a small plus. The look (the fractions above) lives in the preset under
-"light"; scenes give only bodies, where they are and their timing. A light is built once
+"light", one set per kind of light: "lens" (a signal lamp, a headlight: a bright rim),
+"surface" (a lit window: even, keeps its picture, spills faintly) and "orb" (the sun: even,
+a soft edge, a strongly whitened core and a wide halo). A look without "rim" glows evenly over its body.
+Scenes give only bodies, their kind, where they are and their timing. A light is built once
 around its own center and placed when drawn, so it can ride on something that moves.
 """
 import numpy as np
@@ -78,14 +81,16 @@ def mask_sdf(m, reach):
 class Light:
     """shape in px: {"shape": "disc", "r"} | {"shape": "ellipse", "rx", "ry"} |
     {"shape": "rect", "w", "h"} | {"shape": "point"} | {"shape": "mask", "mask": bool array}.
-    A shape is placed by its center, a mask by its top-left corner. profile: "lens" or "surface".
-    color None takes the texture's mean over the body (call bake before drawing)."""
+    A shape is placed by its center, a mask by its top-left corner. kind: a look in the preset's
+    "light" ("lens", "surface", "orb"). color None takes the texture's mean over the body (call
+    bake before drawing)."""
 
-    def __init__(self, shape, color, look, profile="lens"):
-        self.look = L = look
-        self.profile = profile
+    def __init__(self, shape, color, looks, kind="lens"):
+        self.look = L = looks[kind]
+        self.point = looks["point"]
         self.color = None if color is None else np.array(color, np.float32)
         self.kind = kind = shape["shape"]
+        self.flat = "rim" not in L
         if kind == "mask":
             m = np.asarray(shape["mask"], bool)
             inner = grow_distance(~m, max(m.shape))
@@ -104,7 +109,7 @@ class Light:
         elif kind == "ellipse":
             self.ax, self.ay = shape["rx"], shape["ry"]
         else:
-            r = shape["r"] if kind == "disc" else L["point"] * CELL[0]
+            r = shape["r"] if kind == "disc" else self.point * CELL[0]
             self.ax = self.ay = max(r, 0.5)
         self.s = float(np.sqrt(self.ax * self.ay * (4 / np.pi if kind == "rect" else 1)))
         # a grid around the center, out to where the halo has faded
@@ -116,14 +121,14 @@ class Light:
 
     def _finish(self, d):
         L = self.look
-        surface = self.profile == "surface"
-        inside = np.clip(0.5 - d, 0, 1)                                   # body coverage, antialiased
-        depth = np.clip(-d, 0, None) / self.s                             # 0 at the edge .. 1 at the center
-        # the rim is at least rim_min px wide, or a small lens loses it inside one glyph cell
-        rim = max(L["rim"], L["rim_min"] / self.s)
-        if surface:
-            body = inside * L["surface_gain"]
+        # body coverage: antialiased, or for a soft look (the sun) fading over soft x s at the edge
+        inside = np.clip(0.5 - d / max(L.get("soft", 0) * self.s, 1.0), 0, 1)
+        if self.flat:
+            body = inside * L["body"]
         else:
+            # the rim is at least rim_min px wide, or a small lens loses it inside one glyph cell
+            depth = np.clip(-d, 0, None) / self.s                         # 0 at the edge .. 1 at the center
+            rim = max(L["rim"], L["rim_min"] / self.s)
             body = inside * (L["fill"] + (1 - L["fill"]) * np.exp(-depth / rim)) * L["body"]
         # the core and the blend: the body's shape shrunk inward. From the center out the color
         # goes from bleached white back to the body's own color (saturation rising) while the
@@ -133,10 +138,10 @@ class Light:
         band = max(L["blend"] * self.s, CELL[0] / 2)
         u = np.clip((min(self.ax, self.ay) + d - core_r) / band, 0, 1)
         near = 1 - u * u * (3 - 2 * u)                                    # 1 in the core .. 0 past the band
-        if surface:
+        if self.flat:
             near = near * inside
-        self.w = near * (L["surface_white"] if surface else L["white"])   # how far the color is bleached
-        self.level = body + near * (L["surface_core"] if surface else L["core_gain"])
+        self.w = near * L["white"]                                        # how far the color is bleached
+        self.level = body + near * L["core_gain"]
         self.halo = np.exp(-np.clip(d, 0, None) / self.halo_len()) * (1 - inside)
         self.inside = inside
         # per strength 1: what the light replaces
@@ -160,8 +165,7 @@ class Light:
                 wt = self.inside[..., None]
                 self.color = (col * wt).sum((0, 1)) / max(wt.sum(), 1e-6)
         self.paint = (self.level[..., None] * (col * (1 - w) + w)).astype(np.float32)
-        gain = L["surface_halo"] if self.profile == "surface" else L["halo_gain"]
-        self.glow = (self.halo[..., None] * self.color * gain).astype(np.float32)
+        self.glow = (self.halo[..., None] * self.color * L["halo_gain"]).astype(np.float32)
 
     def halo_len(self):
         return max(self.look["halo"] * self.s, self.look["halo_min"])
@@ -174,10 +178,11 @@ class Light:
             return (np.hypot(x / self.ax, y / self.ay) - 1) * min(self.ax, self.ay)
         return np.hypot(x, y) - self.ax
 
-    def draw(self, f, at, strength, glow=1.0):
+    def draw(self, f, at, strength, glow=1.0, clip=None, halo_clip=None):
         """Draw with its anchor (a shape's center, a mask's top-left) at `at` (px), at strength
         (0 off .. 1 full; above 1 brighter). glow scales the halo alone (a light's spill reads
-        further in the dark)."""
+        further in the dark). clip (frame-sized, 0..1) limits where the body shows, halo_clip
+        where the halo does (the sun behind the horizon)."""
         if strength <= 0:
             return
         cx, cy = int(round(at[0])), int(round(at[1]))
@@ -186,9 +191,13 @@ class Light:
         if x1 <= x0 or y1 <= y0:
             return
         g = (slice(y0 - cy + self.ey, y1 - cy + self.ey), slice(x0 - cx + self.ex, x1 - cx + self.ex))
-        c = self.cover[g] * min(strength, 1.0)
-        f.rgb[y0:y1, x0:x1] = f.rgb[y0:y1, x0:x1] * (1 - c) + (self.paint[g] + self.glow[g] * glow) * strength
-        if self.profile == "surface":
+        c, paint, halo = self.cover[g] * min(strength, 1.0), self.paint[g], self.glow[g] * glow
+        if clip is not None:
+            c, paint = c * clip[y0:y1, x0:x1], paint * clip[y0:y1, x0:x1]
+        if halo_clip is not None:
+            halo = halo * halo_clip[y0:y1, x0:x1]
+        f.rgb[y0:y1, x0:x1] = f.rgb[y0:y1, x0:x1] * (1 - c) + (paint + halo) * strength
+        if self.look["sparkle"] <= 0:
             return
         # the sparkle takes the color at its cell's center: the bleached core
         sp = strength * self.look["sparkle"]
