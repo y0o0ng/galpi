@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image
 from analyze import PW, PH
 from timeline import twinkle, smoothstep
-from lights import Light
+from lights import Light, in_frame
 
 TAU = 2 * np.pi
 LUM = np.array([0.3, 0.5, 0.2], np.float32)
@@ -26,19 +26,6 @@ def up(a):
 
 def radial(cx, cy, x, y):
     return np.hypot(x - cx, y - cy)
-
-
-def highlight(f, x, y, r, power=1.0, cell=(8, 12)):
-    """A white gleam toward the upper left of a light, like the shine on a lamp's glass. It is
-    snapped to one glyph cell's center (cell = the scene layer's glyph cell, px) so that exactly
-    that cell reads it as a sparkle, and is pure white there so the glyph comes out white."""
-    cw, ch = cell
-    hx = int((x - 0.3 * r) // cw) * cw + cw // 2
-    hy = int((y - 0.3 * r) // ch) * ch + ch // 2
-    if not (2 <= hx < PW - 2 and 2 <= hy < PH - 2):
-        return
-    f.rgb[hy - 2:hy + 3, hx - 2:hx + 3] = 2.0 * power
-    f.spark[hy, hx] = max(f.spark[hy, hx], 1.5 * power)
 
 
 class Effect:
@@ -211,7 +198,7 @@ class Aurora(Effect):
 class Pass(Effect):
     """An image (a tram, a boat) crosses the frame on a line found in the layer that covers it:
     its bottom sits where that layer turns solid in the middle of the frame (CodeScene.ground). trips:
-    [t0, t1, direction]; at dusk its windows glow and its headlight is on."""
+    [t0, t1, direction]; at dusk its windows glow and its headlight (lights.py) comes on."""
     stage = "sprite"
 
     def __init__(self, scene, cfg):
@@ -227,8 +214,12 @@ class Pass(Effect):
         lum = self.img @ LUM
         ys = np.arange(self.h)[:, None] / self.h
         self.win = ((self.img[..., 2] > self.img[..., 0] + 0.05) & (lum > 0.45) & (ys > 0.2) & (ys < 0.6))[..., None].astype(np.float32)
-        cols = np.nonzero(self.a[int(self.h * 0.72), :, 0] > 0.5)[0]
-        self.lamp = (int(self.h * 0.72), int(cols.max()) - 6)
+        # headlight: an ellipse on the sprite, given in fractions of the sprite (facing right)
+        hl = cfg.get("headlight")
+        if hl:
+            self.lamp = (hl["at"][0] * self.w, hl["at"][1] * self.h)
+            self.lamp_light = Light({"shape": "ellipse", "rx": hl["rx"] * self.w, "ry": hl["ry"] * self.h},
+                                    hl.get("color", [1.0, 0.85, 0.55]), scene.preset["light"])
 
     def apply(self, f):
         s = f.dusk
@@ -247,12 +238,9 @@ class Pass(Effect):
             sl = slice(xa - x0, xb - x0)
             f.rgb[y0:y0 + self.h, xa:xb] = f.rgb[y0:y0 + self.h, xa:xb] * (1 - a[:, sl]) + lit[:, sl] * a[:, sl]
             f.spark[y0:y0 + self.h, xa:xb] *= 1 - a[:, sl, 0]
-            ly = self.lamp[0] + y0
-            lx = x0 + self.lamp[1] if d > 0 else x0 + self.w - 1 - self.lamp[1]
-            r = radial(lx, ly, f.x, f.y)
-            f.rgb = f.rgb + (s * (np.exp(-(r / 9) ** 2) * 3.0 + np.exp(-r / 60) * 0.3))[..., None] * np.array([1.0, 0.85, 0.55], np.float32)
-            if s > 0.3 and 0 <= ly < PH and 0 <= lx < PW:
-                highlight(f, lx, ly, 18, min(1.0, (s - 0.3) / 0.4))
+            if self.cfg.get("headlight"):
+                lx = x0 + self.lamp[0] if d > 0 else x0 + self.w - 1 - self.lamp[0]
+                self.lamp_light.draw(f, (lx, y0 + self.lamp[1]), float(smoothstep(0.2, 0.6, s)), glow=1 + s)
 
 
 # ---------------------------------------------------------------- lights on the layers
@@ -265,15 +253,15 @@ class Signal(Effect):
     def __init__(self, scene, cfg):
         super().__init__(scene, cfg)
         col = cfg.get("color", [1.0, 0.28, 0.1])
-        self.lamps = [Light({"shape": "disc", "at": at, "r": cfg.get("r", 0.018)}, col, scene.preset["light"])
-                      for at in cfg["lamps"]]
+        self.lamps = [in_frame({"shape": "disc", "at": at, "r": cfg.get("r", 0.018)}) for at in cfg["lamps"]]
+        self.light = Light(self.lamps[0][0], col, scene.preset["light"])
 
     def apply(self, f):
         on_since = next((f.t - t0 for t0, t1 in self.cfg["active"] if t0 <= f.t <= t1), None)
         if on_since is None:
             return
         beat = int(on_since * 2 * self.cfg.get("rate", 1.0))
-        self.lamps[beat % len(self.lamps)].draw(f, 1.0, glow=1 + f.dusk)
+        self.light.draw(f, self.lamps[beat % len(self.lamps)][1], 1.0, glow=1 + f.dusk)
 
 
 class Panel(Effect):
