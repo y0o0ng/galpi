@@ -23,9 +23,13 @@ def setup(scene_path, preset_name):
     from scene import load_preset
     from ascii import Ascii
     preset = load_preset(preset_name)
-    if json.loads(pathlib.Path(scene_path).read_text()).get("clip"):
+    spec = json.loads(pathlib.Path(scene_path).read_text())
+    if spec.get("clip"):
         from clip import Clip
         E = Clip(scene_path, preset)
+    elif spec.get("kind") == "code":
+        from code_scene import CodeScene
+        E = CodeScene(scene_path, preset)
     else:
         from scene import Scene
         from animate import Engine
@@ -73,11 +77,15 @@ def main():
     name = pathlib.Path(a.scene).stem
     work = ROOT / "work" / name
     py = sys.executable
-    clip = __import__("json").loads(pathlib.Path(a.scene).read_text()).get("clip")
-    if not clip and (not (work / "background.png").exists() or not (work / "hero.png").exists()):
-        subprocess.run([py, str(ROOT / "source.py"), a.scene], check=True)
-    if not clip and not (work / "labels.npz").exists():
-        subprocess.run([py, str(ROOT / "analyze.py"), a.scene], check=True)
+    spec = __import__("json").loads(pathlib.Path(a.scene).read_text())
+    if spec.get("kind") == "code":
+        if any(not (work / f"{k}.png").exists() for k in spec["images"]):
+            subprocess.run([py, str(ROOT / "source.py"), a.scene], check=True)
+    elif not spec.get("clip"):
+        if not (work / "background.png").exists() or not (work / "hero.png").exists():
+            subprocess.run([py, str(ROOT / "source.py"), a.scene], check=True)
+        if not (work / "labels.npz").exists():
+            subprocess.run([py, str(ROOT / "analyze.py"), a.scene], check=True)
     from scene import load_preset
     preset = load_preset(a.preset)
     frames = int(preset["seconds"] * preset["fps"])

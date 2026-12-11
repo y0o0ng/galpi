@@ -1,0 +1,20 @@
+{
+  "kind": "code",
+  "light": "pale moonlight from the upper left and cool green light from the sky above, crisp blue shadows",
+  "images": {
+    "land": {
+      "prompt": "A snow-covered mountain range at night seen from a low vantage point: jagged peaks across the middle of the frame, a broad snowy slope with dark rocky outcrops filling the lower half. Everything above the peaks is empty: transparent background, nothing in the sky, no stars, no aurora, no moon, no clouds.",
+      "size": "1024x1536",
+      "transparent": true
+    }
+  },
+  "stack": ["land"],
+  "effects": [
+    {"type": "night_sky", "land": 0.34},
+    {"type": "stars", "count": 420, "top": 0.55},
+    {"type": "aurora", "reflect": 1.6, "ribbons": [
+      {"base": 0.38, "tilt": 0.16, "H": 240, "b": 2.0, "a1": 80, "f1": 0.8, "n1": 1, "a2": 30, "f2": 2.2, "n2": 2, "nr": 3, "m": 2},
+      {"base": 0.27, "tilt": -0.10, "H": 170, "b": 1.0, "a1": 45, "f1": 1.3, "n1": 2, "a2": 18, "f2": 3.3, "n2": 3, "nr": 4, "m": 3}]},
+    {"type": "meteors", "paths": [[6.4, 0.704, 0.083, -0.481, 0.181], [19.7, 0.278, 0.0625, 0.444, 0.146]]}
+  ]
+}

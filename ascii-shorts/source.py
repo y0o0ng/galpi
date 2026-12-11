@@ -1,4 +1,5 @@
 """① Source: scene spec -> background plate + transparent hero, generated with OpenAI.
+A code scene lists its own images instead (code_scene.py).
 
 The light spec goes into both prompts so the two images agree. The palette and
 environment go into the background only: environment words in the hero prompt
@@ -33,6 +34,17 @@ def prompts(spec):
     return bg, fg
 
 
+def code_prompts(spec):
+    """A code scene: one prompt per image, each with the shared style and light. Transparent
+    images go to the model that really does transparency."""
+    jobs = []
+    for name, im in spec["images"].items():
+        t = im.get("transparent", False)
+        prompt = f"{im['prompt']} {STYLE} Lighting: {spec['light']}. No text, no letters, no logos."
+        jobs.append((HERO_MODEL if t else BG_MODEL, prompt, im.get("size", "1024x1536"), t, name))
+    return jobs
+
+
 def generate(model, prompt, size, transparent, out):
     body = {"model": model, "prompt": prompt, "size": size, "quality": "medium", "output_format": "png"}
     if transparent:
@@ -53,6 +65,16 @@ def main():
     spec = json.loads(spec_path.read_text())
     work = ROOT / "work" / spec_path.stem
     work.mkdir(parents=True, exist_ok=True)
+    if spec.get("kind") == "code":
+        jobs = [j for j in code_prompts(spec) if a.force or not (work / f"{j[-1]}.png").exists()]
+        with cf.ThreadPoolExecutor(4) as ex:
+            for f in cf.as_completed([ex.submit(generate, *j[:4], work / f"{j[-1]}.png") for j in jobs]):
+                print(f.result())
+        (work / "source.json").write_text(json.dumps({
+            "scene": spec_path.name, "ai_generated": True,
+            "generated_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+            **{j[-1]: {"model": j[0], "prompt": j[1]} for j in code_prompts(spec)}}, ensure_ascii=False, indent=2))
+        return
     bg_prompt, hero_prompt = prompts(spec)
     jobs = [(BG_MODEL, bg_prompt, "1024x1536", False, work / "background.png"),
             (HERO_MODEL, hero_prompt, "1024x1024", True, work / "hero.png")]

@@ -1,0 +1,101 @@
+"""③ for a code scene: generated still images, brought to life by effects written in code.
+
+scenes/<name>.json:
+  {"kind": "code", "light": "...",
+   "images": {"<name>": {"prompt": "...", "size": "1024x1536", "transparent": true}, ...},
+   "stack": ["<back>", ..., "<front>"],          full-frame layers, back to front
+   "effects": [{"type": "daycycle"}, {"type": "pass", "image": "tram", "behind": "town", ...}, ...]}
+
+The first layer of the stack is the backdrop. If it is opaque, it is a sky-and-sea plate: its
+horizon (the row where brightness jumps most) splits sky from sea. If it is transparent, there
+is no plate and everything behind the layers is sky, painted by the effects. Where a layer is
+transparent is exact, so the masks need no segmentation model.
+"""
+import json, pathlib
+import numpy as np
+from PIL import Image
+from analyze import PW, PH, cover
+from effects import EFFECTS, LUM
+from scene import ROOT
+
+
+class Frame:
+    """What the effects share while one frame is being made."""
+
+    def __init__(self, scene, t):
+        self.t, self.T = t, scene.T
+        self.x, self.y = scene.px, scene.py
+        self.sky = scene.sky_mask
+        self.rgb = scene.backdrop.copy()
+        self.spark = np.zeros((PH, PW), np.float32)
+        self.glint = np.zeros((PH, PW), np.float32)
+        self.dusk = 0.0
+        self.mul = np.ones(3, np.float32)            # how the layers above the backdrop are lit
+        self.add = np.zeros(3, np.float32)           # light their bright parts (snow) catch
+
+
+class CodeScene:
+    def __init__(self, scene_path, preset):
+        scene_path = pathlib.Path(scene_path)
+        self.spec = json.loads(scene_path.read_text())
+        self.preset = preset
+        self.T = preset["seconds"]
+        self.layers_used = [preset["clip"]["layer"]]
+        work = ROOT / "work" / scene_path.stem
+        self.images = {k: Image.open(work / f"{k}.png").convert("RGBA") for k in self.spec["images"]}
+        self.layer_rgb, self.layer_alpha = {}, {}
+        for k in self.spec["stack"]:
+            a = np.asarray(cover(self.images[k], PW, PH), np.float32) / 255
+            self.layer_rgb[k], self.layer_alpha[k] = a[..., :3], a[..., 3]
+        back = self.spec["stack"][0]
+        opaque = self.layer_alpha[back].mean() > 0.99
+        self.above = self.spec["stack"][1:] if opaque else self.spec["stack"]
+        self.backdrop = self.layer_rgb[back] if opaque else np.zeros((PH, PW, 3), np.float32)
+        if opaque:
+            rows = self.backdrop.mean((1, 2))
+            self.horizon = int(np.argmax(np.abs(np.diff(rows[200:PH - 200]))) + 200)
+            # the plate is drawn separately from the layers, so its horizon can fall behind them:
+            # lift the plate until a band of sea shows above the layers in the middle of the frame
+            gap = min(self.ground(k) for k in self.above)
+            lift = self.horizon - (gap - int(self.spec.get("sea_band", 0.12) * PH))
+            if lift > 0:
+                self.backdrop = np.concatenate([self.backdrop[lift:], np.repeat(self.backdrop[-1:], lift, 0)])
+                self.horizon -= lift
+        else:
+            self.horizon = PH
+        self.sky_mask = np.broadcast_to((np.arange(PH) < self.horizon)[:, None, None], (PH, PW, 1)).astype(np.float32)
+        self.cover = np.zeros((PH, PW), np.float32)
+        for k in self.above:
+            self.cover = np.maximum(self.cover, self.layer_alpha[k])
+        # bright parts of a layer (snow, white walls) catch colored light from the sky
+        self.catch = {k: np.clip((self.layer_rgb[k] @ LUM - 0.45) / 0.5, 0, 1)[..., None] for k in self.above}
+        py, px = np.mgrid[0:PH, 0:PW].astype(np.float32)
+        self.py, self.px = py, px
+        self.effects = [EFFECTS[e["type"]](self, e) for e in self.spec["effects"]]
+        print(f"code scene: layers {self.spec['stack']}, horizon {self.horizon}, effects {[e['type'] for e in self.spec['effects']]}")
+
+    def ground(self, k):
+        """The row in the middle of the frame below which layer k stays solid (a track, a ridge):
+        wires and branches crossing the sky above it do not count."""
+        open_ = np.nonzero(self.layer_alpha[k][:, PW // 2 - 40:PW // 2 + 40].mean(1) < 0.5)[0]
+        return int(open_.max()) + 1 if len(open_) else 0
+
+    def frame(self, t):
+        f = Frame(self, t)
+        for e in self.effects:
+            if e.stage == "backdrop":
+                e.apply(f)
+        for k in self.above:
+            for e in self.effects:
+                if e.stage == "sprite" and e.cfg.get("behind") == k:
+                    e.apply(f)
+            a = self.layer_alpha[k][..., None]
+            lit = self.layer_rgb[k] * f.mul + self.catch[k] * f.add
+            f.rgb = f.rgb * (1 - a) + lit * a
+            f.spark = f.spark * (1 - a[..., 0])
+        return dict(rgb=f.rgb.astype(np.float32), spark=f.spark, layer=np.full((PH, PW), self.layers_used[0], np.int8),
+                    vis=np.ones((PH, PW), np.float32), decode=np.zeros((PH, PW), bool),
+                    rim=np.zeros((PH, PW, 3), np.float32), edge_dir=np.full((PH, PW), -1, np.int8))
+
+    def rest(self):
+        return np.clip(self.frame(0.0)["rgb"], 0, 1)

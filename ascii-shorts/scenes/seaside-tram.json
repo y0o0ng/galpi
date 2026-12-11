@@ -1,0 +1,52 @@
+{
+  "kind": "code",
+  "light": "bright clear afternoon, the sun high to the upper right, soft warm highlights and cool blue shadows",
+  "images": {
+    "sea": {
+      "prompt": "A wide view over a calm bay from a hillside, the horizon a straight line at about 45 percent of the image height. Tall towering summer cumulus clouds rising from the horizon on the left, a few smaller clouds scattered across a deep blue sky. A hazy green island with a small white lighthouse on the far right of the horizon, a faint distant headland on the left, two tiny white sailboats far out on the water, gentle ripples and soft highlights across the whole sea. No land in the foreground, no coast in the lower half, no birds, no sun disc. Vertical composition."
+    },
+    "town": {
+      "prompt": "The lower part of a quiet seaside hillside town street, seen at eye level from across the street. An empty tram track with two rails runs straight and level across the whole width at about 62 percent of the image height, with a railway crossing signal and a short striped barrier post beside the track on the right. Below the track: a low stone wall with ferns and small flowers in its cracks, a narrow pavement, a paved road with a faded painted line, a red post box, a vending machine glowing softly, a parked bicycle, pots of blue hydrangeas, and dappled tree shadows on the road. At the far left: a blooming cherry tree and a two-storey wooden house with a tiled roof, a small shop awning and a hanging sign without letters. At the far right: houses stepping up the hill with tiled roofs, laundry on a balcony, a wooden utility pole with a transformer. Overhead electric wires sag from pole to pole across the top of the frame. Everything above and behind the track in the middle of the frame, between the houses, is empty and fully transparent: no sky, no sea, no distant hills, no clouds. No people, no vehicles on the track.",
+      "transparent": true
+    },
+    "tram": {
+      "prompt": "A single small vintage city tram car, two-tone green and cream, seen exactly from the side, facing right, with a row of windows and a small round headlight at the front. Isolated subject with nothing around it: no track, no ground, no sky, no cast shadow. No numbers.",
+      "size": "1536x1024",
+      "transparent": true
+    }
+  },
+  "stack": [
+    "sea",
+    "town"
+  ],
+  "effects": [
+    {
+      "type": "daycycle"
+    },
+    {
+      "type": "sun",
+      "x": 0.68
+    },
+    {
+      "type": "glitter"
+    },
+    {
+      "type": "pass",
+      "image": "tram",
+      "behind": "town",
+      "width": 1.05,
+      "trips": [
+        [
+          3.0,
+          9.0,
+          1
+        ],
+        [
+          18.0,
+          24.0,
+          -1
+        ]
+      ]
+    }
+  ]
+}
