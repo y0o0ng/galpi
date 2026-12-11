@@ -57,6 +57,16 @@ def edge_tensor(rgb, cell):
     return np.sqrt(e), coh, (np.round(line / 45).astype(np.int8) % 4)   # 0 -  1 \  2 |  3 /
 
 
+def blur_cells(a, sigma):
+    """Gaussian blur over the cell grid (separable, edges held)."""
+    r = int(3 * sigma)
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k = (k / k.sum()).astype(np.float32)
+    p = np.pad(a.astype(np.float32), r, mode="edge")
+    p = np.stack([np.convolve(c, k, "valid") for c in p.T]).T
+    return np.stack([np.convolve(row, k, "valid") for row in p])
+
+
 class Ascii:
     def __init__(self, preset, reference, seed=11):
         """reference: a plain HDR picture of the scene that fixes the tone range and edge threshold."""
@@ -126,6 +136,16 @@ class Ascii:
             idx = np.where(dark, DOT0, idx)
             fg = np.where(dark[..., None], np.maximum(fg, hue * L["dot"]), fg)
             bg = base * L["bg"]                                   # zero on black: a hero on black stays alone
+            # Region-adaptive: where the neighbourhood is dark (the cell tones blurred broadly),
+            # the dots and the cell background fade out continuously, so dark regions go empty
+            # and bright ones keep the full look. Fading, not cutting, leaves no hard holes.
+            ad = L.get("adapt")
+            if ad:
+                region = blur_cells(held, ad["sigma"])
+                u = np.clip((ad["light"] - region) / (ad["light"] - ad["dark"]), 0, 1)
+                w = (u * u * (3 - 2 * u))[..., None]
+                fg = np.where(dark[..., None], fg * (1 - w), fg)
+                bg = bg * (1 - w)
 
             sp = m["spark"]
             idx = np.where(sp > 1.0, SPARK0 + 1, np.where(sp > 0.5, SPARK0, idx))

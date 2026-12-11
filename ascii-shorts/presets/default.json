@@ -103,7 +103,12 @@
     "edge_coherence": 0.7,
     "edge_max": 0.4,
     "hold": 0.05,
-    "edge_hold": 0.2
+    "edge_hold": 0.2,
+    "adapt": {
+      "dark": 0.15,
+      "light": 0.4,
+      "sigma": 8
+    }
   },
   "glow": {
     "strength": 0.6,
