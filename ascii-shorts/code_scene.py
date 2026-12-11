@@ -30,6 +30,7 @@ class Frame:
         self.spark = np.zeros((PH, PW), np.float32)
         self.glint = np.zeros((PH, PW), np.float32)
         self.dusk = 0.0
+        self.sea_lum = None                          # the moving sea's brightness, if Ripple ran
         self.mul = np.ones(3, np.float32)            # how the layers above the backdrop are lit
         self.add = np.zeros(3, np.float32)           # light their bright parts (snow) catch
 

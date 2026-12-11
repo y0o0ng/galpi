@@ -85,6 +85,49 @@ class Sun(Effect):
         f.glint = f.glint + path * s * 1.3
 
 
+class Ripple(Effect):
+    """The sea moves: wave trains run toward the viewer, in perspective (rows packed near the
+    horizon, wide and strong near the bottom). Each bends the sea plate a little (refraction)
+    and lifts its crests. Every wave turns a whole number of times in the loop. Put it first:
+    it redraws the raw plate before the day cycle grades it. Sets Frame.sea_lum, the moving
+    sea's brightness, for Glitter."""
+
+    def __init__(self, scene, cfg):
+        super().__init__(scene, cfg)
+        hz = scene.horizon
+        self.y0 = hz + 1
+        y, x = np.mgrid[self.y0:PH, 0:PW].astype(np.float32)
+        d = y - hz
+        # the sea you see: from the horizon down to where the layers in front turn solid
+        seen = max(min([scene.ground(k) for k in scene.above] or [PH]) - hz, 40)
+        self.p = np.clip(d / seen, 0, 1).astype(np.float32)[..., None]   # 0 at the horizon .. 1 at its near edge
+        # ground distance ~ 1 / (rows below the horizon): spacing grows as d^2 toward the viewer
+        near = cfg.get("spacing", 70.0)                                    # px between crests at the near edge
+        k = TAU * (seen + 30) ** 2 / near
+        self.z = (k / (d + 30)).astype(np.float32)
+        self.x, self.y = x, y
+        rng = np.random.default_rng(cfg.get("seed", 4))
+        self.trains = [dict(kx=TAU * fx / PW, n=n, w=wt, ph=rng.random() * TAU)
+                       for fx, n, wt in cfg.get("trains", [[1.5, 6, 1.0], [-2.5, 9, 0.6]])]
+        self.amp = cfg.get("amp", 5.0)                                     # px of bend at the bottom
+        self.lift = cfg.get("lift", 0.22)                                  # crest brightening at the bottom
+
+    def apply(self, f):
+        bx = np.zeros_like(self.z); by = np.zeros_like(self.z); crest = np.zeros_like(self.z)
+        for tr in self.trains:
+            # a crest runs toward the viewer: phase grows with ground distance, falls with time
+            a = self.z * tr["w"] ** 0.5 + tr["kx"] * self.x + TAU * tr["n"] * f.t / f.T + tr["ph"]
+            sa, ca = np.sin(a), np.cos(a)
+            bx += tr["w"] * sa; by += tr["w"] * 0.4 * ca; crest += tr["w"] * sa
+        p = self.p[..., 0]
+        from animate import bilinear
+        sea = bilinear(self.S.backdrop, self.y + by * self.amp * p, self.x + bx * self.amp * p)
+        sea = sea * (1 + self.lift * p * np.clip(crest, -1, 1.5))[..., None]
+        f.rgb[self.y0:] = f.rgb[self.y0:] * f.sky[self.y0:] + sea * (1 - f.sky[self.y0:])
+        f.sea_lum = np.zeros((PH, PW), np.float32)
+        f.sea_lum[self.y0:] = sea @ LUM
+
+
 class Glitter(Effect):
     """The sea's own bright ripples twinkle in the day; Sun adds its path at dusk. Glints become
     sparkle glyphs and add light in the hour's color."""
@@ -100,7 +143,8 @@ class Glitter(Effect):
 
     def apply(self, f):
         s = f.dusk
-        g = f.glint + self.bright * (1 - s) * 0.9
+        bright = self.bright if f.sea_lum is None else np.clip((f.sea_lum - 0.55) / 0.35, 0, 1) * (1 - f.sky[..., 0])
+        g = f.glint + bright * (1 - s) * 0.9
         spark = g * (0.25 + 1.3 * twinkle(f.t, f.T, self.k, self.ph, 1.0))
         f.spark = np.maximum(f.spark, spark)
         col = np.array([1, 1, 1], np.float32) * (1 - s) + np.array([1.0, 0.65, 0.3], np.float32) * s
@@ -309,4 +353,4 @@ class Panel(Effect):
 
 EFFECTS = {"daycycle": DayCycle, "sun": Sun, "glitter": Glitter, "night_sky": NightSky, "stars": Stars,
            "meteors": Meteors, "aurora": Aurora, "pass": Pass,
-           "signal": Signal, "panel": Panel}
+           "signal": Signal, "panel": Panel, "ripple": Ripple}

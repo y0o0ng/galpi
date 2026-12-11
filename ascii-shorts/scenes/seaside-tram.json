@@ -21,6 +21,24 @@
   ],
   "effects": [
     {
+      "type": "ripple",
+      "spacing": 70,
+      "amp": 5.0,
+      "lift": 0.22,
+      "trains": [
+        [
+          1.5,
+          6,
+          1.0
+        ],
+        [
+          -2.5,
+          9,
+          0.6
+        ]
+      ]
+    },
+    {
       "type": "daycycle"
     },
     {
