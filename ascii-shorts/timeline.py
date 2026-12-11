@@ -63,8 +63,3 @@ def breath(t, T, cycles, phase, shrink):
     """Light radius factor: 1 is the original size, it only ever shrinks and returns."""
     return 1 - shrink * (1 - np.cos(2 * np.pi * cycles * t / T + phase)) / 2
 
-
-def ambient(t, T, x, y):
-    """Slow living shimmer over everything, periodic over the loop."""
-    return (0.06 * np.sin(2 * np.pi * 3 * t / T + 0.012 * x + 0.02 * y)
-            + 0.04 * np.sin(2 * np.pi * 5 * t / T - 0.018 * x + 0.008 * y))

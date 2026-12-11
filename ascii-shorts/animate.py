@@ -2,7 +2,7 @@
 
 The ASCII renderer (ascii.py) only sees what this returns, so everything that happens in
 the scene happens here, in image space: the camera with depth parallax, the hero's swim
-and its shadow, aerial perspective, the slow shimmer, twinkles and breathing lights.
+and its shadow, aerial perspective, twinkles and breathing lights.
 
 frame(t) -> dict of picture-sized planes (PH x PW):
   rgb      HDR color; values above 1 are light that overflows into the glow
@@ -20,7 +20,7 @@ import numpy as np
 from PIL import Image
 from analyze import PW, PH, CW as LW, CH as LH, COLS as LC, ROWS as LR, cover
 from scene import ROOT
-from timeline import visibility, light_gain, twinkle, breath, ambient, smoothstep, camera, hero_pose
+from timeline import visibility, light_gain, twinkle, breath, smoothstep, camera, hero_pose
 
 
 def bilinear(img, y, x):
@@ -106,7 +106,7 @@ class Engine:
         # Aerial perspective, continuous in depth, only when the scene really has distance.
         atm = S.atmo * (1 - d)
         desat = P["atmosphere"]["desat"] * atm
-        mult = (1 - P["atmosphere"]["dim"] * atm) * (1 + ambient(t, T, bx, by))
+        mult = 1 - P["atmosphere"]["dim"] * atm
         # The hero's shadow on what lies under it, away from the light.
         sh = P["hero"]["shadow"]
         hy, hx = through_camera(by, bx, S.hero_center, z, drift, S.hero_parallax)
