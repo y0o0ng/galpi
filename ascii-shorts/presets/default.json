@@ -3,9 +3,30 @@
   "fps": 30,
   "exposure": 1.6,
   "layers": [
-    {"name": "far", "cell": [6, 9], "font": 9},
-    {"name": "mid", "cell": [8, 12], "font": 12},
-    {"name": "near", "cell": [10, 15], "font": 15}
+    {
+      "name": "far",
+      "cell": [
+        6,
+        9
+      ],
+      "font": 9
+    },
+    {
+      "name": "mid",
+      "cell": [
+        8,
+        12
+      ],
+      "font": 12
+    },
+    {
+      "name": "near",
+      "cell": [
+        10,
+        15
+      ],
+      "font": 15
+    }
   ],
   "depth": {
     "valley": 0.65
@@ -15,27 +36,57 @@
     "desat": 0.35
   },
   "hero": {
-    "box": [0.45, 0.42],
+    "box": [
+      0.45,
+      0.42
+    ],
     "exposure": 1.0,
     "tint": 0.18,
     "shadow": {
-      "offset": [0.05, 0.07],
+      "offset": [
+        0.05,
+        0.07
+      ],
       "blur": 0.04,
       "strength": 0.55
     }
   },
   "camera": {
     "zoom": 0.08,
-    "drift": [10, 6],
-    "parallax": [0.35, 1.0]
+    "drift": [
+      10,
+      6
+    ],
+    "parallax": [
+      0.35,
+      1.0
+    ]
   },
   "timeline": {
-    "hero_fill": [0.4, 3.0],
-    "build": [2.0, 12.0],
-    "ignite": [11.0, 14.5],
-    "lights_off": [24.5, 26.5],
-    "disperse": [25.5, 29.0],
-    "hero_unfill": [28.0, 29.8]
+    "hero_fill": [
+      0.4,
+      3.0
+    ],
+    "build": [
+      2.0,
+      12.0
+    ],
+    "ignite": [
+      11.0,
+      14.5
+    ],
+    "lights_off": [
+      24.5,
+      26.5
+    ],
+    "disperse": [
+      25.5,
+      29.0
+    ],
+    "hero_unfill": [
+      28.0,
+      29.8
+    ]
   },
   "lights": {
     "breath_shrink": 0.18,
@@ -57,9 +108,18 @@
   "glow": {
     "strength": 0.6,
     "radii": [
-      [1.5, 0.6],
-      [4, 0.5],
-      [12, 0.35]
+      [
+        1.5,
+        0.6
+      ],
+      [
+        4,
+        0.5
+      ],
+      [
+        12,
+        0.35
+      ]
     ]
   },
   "clip": {
@@ -70,5 +130,20 @@
     "height": 480,
     "source": "ascii.py",
     "lines": 120
+  },
+  "light": {
+    "fill": 0.3,
+    "rim": 0.18,
+    "body": 1.6,
+    "core": 0.2,
+    "white": 0.85,
+    "core_gain": 0.7,
+    "halo": 0.6,
+    "halo_min": 8,
+    "halo_gain": 0.5,
+    "sparkle": 1.2,
+    "point": 0.5,
+    "rim_min": 5,
+    "blend": 0.55
   }
 }

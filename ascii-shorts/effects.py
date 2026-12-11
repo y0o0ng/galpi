@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image
 from analyze import PW, PH
 from timeline import twinkle, smoothstep
+from lights import Light
 
 TAU = 2 * np.pi
 LUM = np.array([0.3, 0.5, 0.2], np.float32)
@@ -263,22 +264,16 @@ class Signal(Effect):
 
     def __init__(self, scene, cfg):
         super().__init__(scene, cfg)
-        self.lamps = [(x * PW, y * PH) for x, y in cfg["lamps"]]
-        self.r = cfg.get("r", 0.018) * PW
-        self.col = np.array(cfg.get("color", [1.0, 0.18, 0.08]), np.float32)
+        col = cfg.get("color", [1.0, 0.28, 0.1])
+        self.lamps = [Light({"shape": "disc", "at": at, "r": cfg.get("r", 0.018)}, col, scene.preset["light"])
+                      for at in cfg["lamps"]]
 
     def apply(self, f):
         on_since = next((f.t - t0 for t0, t1 in self.cfg["active"] if t0 <= f.t <= t1), None)
         if on_since is None:
             return
         beat = int(on_since * 2 * self.cfg.get("rate", 1.0))
-        for i, (x, y) in enumerate(self.lamps):
-            if beat % len(self.lamps) != i:
-                continue
-            r = radial(x, y, f.x, f.y)
-            face = np.clip(1.2 - r / self.r, 0, 1) ** 0.5
-            f.rgb = f.rgb * (1 - face[..., None] * 0.6) + (face * 2.4 + np.exp(-r / (3 * self.r)) * (0.5 + 0.4 * f.dusk))[..., None] * self.col
-            highlight(f, x, y, self.r)
+        self.lamps[beat % len(self.lamps)].draw(f, 1.0, glow=1 + f.dusk)
 
 
 class Panel(Effect):
