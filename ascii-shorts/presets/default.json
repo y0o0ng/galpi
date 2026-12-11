@@ -108,7 +108,8 @@
       "dark": 0.15,
       "light": 0.4,
       "sigma": 8
-    }
+    },
+    "bright_sat": 0.5
   },
   "glow": {
     "strength": 0.6,

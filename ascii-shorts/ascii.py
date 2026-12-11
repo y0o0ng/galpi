@@ -129,6 +129,13 @@ class Ascii:
 
             base = m["base"]
             hue = base / np.maximum(base.max(-1, keepdims=True), 1e-3)
+            # Bright strokes read paler than the same color dim: push the glyph color away from
+            # gray in proportion to the cell's tone, then renormalize so brightness is unchanged.
+            bs = L.get("bright_sat", 0.0)
+            if bs:
+                g = (hue @ np.array([0.299, 0.587, 0.114], np.float32))[..., None]
+                hue = np.maximum(g + (hue - g) * (1 + bs * b[..., None]), 0)
+                hue = hue / np.maximum(hue.max(-1, keepdims=True), 1e-3)
             # Perceived brightness ~ ink coverage x stroke brightness: strokes stay bright, coverage carries tone.
             fg = hue * ((L["stroke"] + (1 - L["stroke"]) * b) * L["gain"])[..., None]
             fg = np.where(edge[..., None], fg * 1.25, fg) + m["over"]
