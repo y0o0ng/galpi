@@ -1,4 +1,4 @@
-"""④ Timeline: what the scene looks like at time t. Every motion is periodic over the
+"""Timeline (used by ③ animate.py): what the scene looks like at time t. Every motion is periodic over the
 loop length so the last frame flows into the first: the loop starts and ends on the
 hero's outline alone."""
 import numpy as np

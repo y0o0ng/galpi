@@ -1,4 +1,4 @@
-"""⑧ Output: the scrolling code panel under the picture, and the ffmpeg writer."""
+"""⑤ Output: the scrolling code panel under the picture, and the ffmpeg writer."""
 import pathlib, re, subprocess
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont

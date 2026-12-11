@@ -50,7 +50,9 @@
     "bg": 0.1,
     "edge_pct": 93,
     "edge_coherence": 0.7,
-    "edge_max": 0.4
+    "edge_max": 0.4,
+    "hold": 0.05,
+    "edge_hold": 0.2
   },
   "glow": {
     "strength": 0.6,
@@ -62,7 +64,7 @@
   },
   "panel": {
     "height": 480,
-    "source": "shade.py",
+    "source": "ascii.py",
     "lines": 120
   }
 }

@@ -1,8 +1,9 @@
-"""③ Scene: place the hero, derive the per-cell fields the shader reads, list the lights.
+"""② Scene (after analysis): place the hero, split the depth layers, derive the per-cell fields
+animate.py reads, list the lights.
 
 Background fields live on the analysis grid (240 x 270 cells of 4x6 px over the
-1080x1440 picture). Hero fields live on the hero's own pixel grid; the shader maps
-screen cells into it through the hero's placement and pose.
+1080x1440 picture). Hero fields live on the hero's own pixel grid; animate.py maps
+screen pixels into it through the hero's placement and pose.
 """
 import json, pathlib
 import numpy as np
@@ -15,16 +16,6 @@ DEPTH_INDEX = {"far": 0, "mid": 1, "near": 2}
 
 def load_preset(name="default"):
     return json.loads((ROOT / "presets" / f"{name}.json").read_text())
-
-
-def neighbor_brightest(bright, color):
-    """Color and brightness of the brightest of the 3x3 neighbors: an outline is lit by its bright side."""
-    pad_b = np.pad(bright, 1, mode="edge")
-    win = np.stack([pad_b[dy:dy + bright.shape[0], dx:dx + bright.shape[1]] for dy in range(3) for dx in range(3)])
-    k = win.argmax(0)
-    rr = np.clip(np.arange(bright.shape[0])[:, None] + k // 3 - 1, 0, bright.shape[0] - 1)
-    cc = np.clip(np.arange(bright.shape[1])[None, :] + k % 3 - 1, 0, bright.shape[1] - 1)
-    return color[rr, cc], win.max(0)
 
 
 def hues(color):
@@ -44,6 +35,7 @@ class Scene:
     def __init__(self, scene_path, preset):
         scene_path = pathlib.Path(scene_path)
         self.spec = json.loads(scene_path.read_text())
+        self.name = scene_path.stem
         self.preset = preset
         self.T = preset["seconds"]
         work = ROOT / "work" / scene_path.stem
@@ -51,8 +43,7 @@ class Scene:
         rng = np.random.default_rng(7)
 
         # ---- background, on the analysis grid
-        self.color = L["color"]
-        self.hue, self.neon = hues(self.color)
+        _, self.neon = hues(L["color"])
         self.bright = L["bright"]
         self.level = L["bright_level"]
         self.depth = L["depth"]
@@ -62,13 +53,6 @@ class Scene:
         lc = np.abs(self.bright - blur(self.bright, 3))
         # How much is going on in a cell: flat areas get sparse glyphs, detail gets dense ones.
         self.structure = np.clip(0.65 * en + 0.35 * np.clip(lc / np.percentile(lc, 95), 0, 1), 0, 1)
-        lk = preset["look"]
-        # Strict edges: only long, clean boundaries become edge glyphs.
-        self.edge_on = (e > np.percentile(e, lk["edge_pct"])) & (L["edge_coherence"] > lk["edge_coherence"])
-        lo = np.percentile(self.bright, 1)
-        self.tone = np.clip((self.bright - lo) / max(1 - lo, 1e-6), 0, 1).astype(np.float32)
-        self.edge_dir = L["edge_dir"]
-        self.rim_hue, self.rim_bright = neighbor_brightest(self.bright, self.hue)
         self.highlight = np.where(self.level == 4, np.clip(L["highlight"] * 1.5, 0, 1), 0).astype(np.float32)
 
         # ---- hero
@@ -117,7 +101,6 @@ class Scene:
                          (True, False): [0, 1, 1], (False, False): [1, 1, 1]}[tuple(real)]
         self.depth_level = np.array(self.layer_of, np.int8)[self.depth_level]
         self.layers_used = sorted(set(self.layer_of))
-        self.base_layer = self.layers_used[0]
         self.atmo = 1.0 if any(real) else 0.0
         print(f"depth boundaries kept {real} -> layers {self.layers_used}, aerial perspective {self.atmo}")
 
@@ -143,27 +126,18 @@ class Scene:
         alpha = L["hero_alpha"]
         inside = alpha > 0.5
         self.hero_alpha = alpha
-        self.hero_bright = L["hero_bright"]
-        self.hero_hue, self.hero_neon = hues(L["hero_rgb"])
-        self.hero_level = levels(self.hero_bright, L["hero_highlight"], inside)
-        he = L["hero_edge"]
-        lk = self.preset["look"]
-        self.hero_edge_on = (he > np.percentile(he[inside], lk["edge_pct"])) & (L["hero_edge_coherence"] > lk["edge_coherence"])
+        _, self.hero_neon = hues(L["hero_rgb"])
+        hero_level = levels(L["hero_bright"], L["hero_highlight"], inside)
         self.hero_rgb = L["hero_rgb"].astype(np.float32)
-        lo = np.percentile(self.hero_bright[inside], 1)
-        self.hero_tone = np.clip((self.hero_bright - lo) / max(1 - lo, 1e-6), 0, 1).astype(np.float32)
         self.hero_edge_dir = L["hero_edge_dir"]
         hl = L["hero_highlight"]
-        self.hero_highlight = np.where(self.hero_level == 4, np.clip(hl / max(np.percentile(hl[inside], 99.5), 1e-6), 0, 1), 0)
+        self.hero_highlight = np.where(hero_level == 4, np.clip(hl / max(np.percentile(hl[inside], 99.5), 1e-6), 0, 1), 0)
         # Silhouette: the outline that stays on screen between loops.
         ga = np.hypot(*np.gradient(alpha))
         # Thick enough that a screen cell sampling at its center always lands on it.
         r = max(int(np.ceil(max(max(l["cell"]) for l in self.preset["layers"]) / self.hero_scale / 2)), 1)
         self.hero_outline = (blur((ga > 0.08).astype(np.float32), r) > 0) & inside
         self.hero_shadow = np.clip(blur(alpha.astype(np.float32), max(int(cfg["shadow"]["blur"] * w), 1)), 0, 1)
-        lcon = np.abs(self.hero_bright - blur(self.hero_bright, 3))
-        self.hero_structure = np.clip(0.6 * np.clip(he / np.percentile(he[inside], 92), 0, 1)
-                                      + 0.4 * np.clip(lcon / max(np.percentile(lcon[inside], 95), 1e-6), 0, 1), 0, 1)
         yy, xx = np.mgrid[0:h, 0:w]
         dh = np.hypot(yy - h / 2, xx - w / 2)
         self.hero_dist = (dh / dh.max()).astype(np.float32)

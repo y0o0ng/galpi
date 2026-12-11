@@ -1,4 +1,4 @@
-"""⑥ Raster: glyph tables per cell size, drawing glyph grids, stacking layers back to front."""
+"""Glyph tables per cell size and drawing glyph grids (used by ascii.py)."""
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -53,10 +53,3 @@ def expand(layer, mask, size):
     cw, ch = layer["cell"]
     return np.repeat(np.repeat(mask, ch, 0), cw, 1)[:size[1], :size[0]]
 
-
-def stack(parts):
-    """parts: [(image, pixel_mask)] back to front; a nearer layer covers where it claims."""
-    out = parts[0][0].copy()
-    for img, mask in parts[1:]:
-        out[mask] = img[mask]
-    return out

@@ -1,4 +1,4 @@
-"""⑦ Post: phosphor glow (every stroke bleeds its own color), then a hue-preserving tone map."""
+"""⑤ Post: phosphor glow (every stroke bleeds its own color), then a hue-preserving tone map."""
 import numpy as np
 
 

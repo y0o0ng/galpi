@@ -1,0 +1,162 @@
+"""④ ASCII: picture -> glyphs. Knows nothing about the scene; it reads the planes animate.py
+makes and draws them in the fixed look (lab.py LOOK, README "ASCII 연구").
+
+Per layer grid, every cell takes its mean color; brightness (luma mixed with the brightest
+channel) picks the glyph whose measured ink coverage matches; strict edges become direction
+glyphs outside bright cells; the darkest cells show a dim dot; strokes stay bright in the
+cell's own hue and HDR overflow is added on top so lights spill into the glow.
+
+Tone range and edge threshold come from one reference picture, not from each frame, so a
+light that brightens one corner does not re-expose the whole frame.
+"""
+import numpy as np
+from PIL import Image, ImageFilter
+from raster import RAMP, SPARK0, EDGE0, DOT0, ramp, draw, expand
+
+LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
+
+
+def pool(a, cell, how="mean"):
+    cw, ch = cell
+    h, w = a.shape[:2]
+    rows, cols = -(-h // ch), -(-w // cw)
+    pad = [(0, rows * ch - h), (0, cols * cw - w)] + [(0, 0)] * (a.ndim - 2)
+    a = np.pad(a, pad, mode="edge").reshape(rows, ch, cols, cw, *a.shape[2:])
+    return a.max((1, 3)) if how == "max" else a.mean((1, 3))
+
+
+def center(a, cell):
+    cw, ch = cell
+    h, w = a.shape[:2]
+    ys = np.minimum(np.arange(-(-h // ch)) * ch + ch // 2, h - 1)
+    xs = np.minimum(np.arange(-(-w // cw)) * cw + cw // 2, w - 1)
+    return a[ys][:, xs]
+
+
+def tone_of(rgb):
+    return 0.5 * (rgb @ LUMA) + 0.5 * rgb.max(-1)
+
+
+def edge_tensor(rgb, cell):
+    """Difference of Gaussians on luminance, then the structure tensor per cell:
+    strength, coherence (0 noisy .. 1 a clean line) and line direction 0..3."""
+    g = np.clip(rgb @ LUMA, 0, 1)
+    a = Image.fromarray((g * 255).astype(np.uint8))
+    d = (np.asarray(a.filter(ImageFilter.GaussianBlur(1.0)), np.float32)
+         - np.asarray(a.filter(ImageFilter.GaussianBlur(2.2)), np.float32)) / 255
+    d = np.asarray(Image.fromarray((np.clip(d * 4 + 0.5, 0, 1) * 255).astype(np.uint8))
+                   .filter(ImageFilter.GaussianBlur(1.2)), np.float32) / 255
+    p = np.pad(d, 1, mode="edge")
+    gx = (p[1:-1, 2:] - p[1:-1, :-2]) / 2
+    gy = (p[2:, 1:-1] - p[:-2, 1:-1]) / 2
+    cw, ch = cell
+    jxx, jyy, jxy = (pool(v, cell) * cw * ch for v in (gx * gx, gy * gy, gx * gy))
+    e = jxx + jyy
+    coh = np.sqrt((jxx - jyy) ** 2 + 4 * jxy ** 2) / (e + 1e-9)
+    line = np.degrees(0.5 * np.arctan2(2 * jxy, jxx - jyy) + np.pi / 2) % 180
+    return np.sqrt(e), coh, (np.round(line / 45).astype(np.int8) % 4)   # 0 -  1 \  2 |  3 /
+
+
+class Ascii:
+    def __init__(self, preset, reference, seed=11):
+        """reference: a plain HDR picture of the scene that fixes the tone range and edge threshold."""
+        self.P = preset
+        self.L = preset["look"]
+        b = tone_of(np.clip(reference, 0, 1))
+        self.lo, self.hi = np.percentile(b, [1, 99.5])
+        self.edge_cut = {}
+        for layer in preset["layers"]:
+            mag, _, _ = edge_tensor(reference, layer["cell"])
+            self.edge_cut[tuple(layer["cell"])] = np.percentile(mag, self.L["edge_pct"])
+        self.rng = np.random.default_rng(seed)
+
+        self.state = {}
+
+    def measure(self, f, layers_used):
+        """Stateless and per frame: everything a cell needs, pooled from the frame planes.
+        This is the costly part; it runs in parallel."""
+        out = []
+        for k in layers_used:
+            layer = self.P["layers"][k]; cell = layer["cell"]
+            rgb = pool(f["rgb"], cell)
+            base = np.clip(rgb, 0, 1)
+            mag, coh, which = edge_tensor(f["rgb"], cell)
+            out.append(dict(
+                k=k, base=base, over=rgb - base,              # HDR light beyond white: it goes to the glow
+                b=np.clip((tone_of(base) - self.lo) / max(self.hi - self.lo, 1e-6), 0, 1),
+                edge=mag / self.edge_cut[tuple(cell)], coh=coh, which=which,
+                spark=center(f["spark"], cell), vis=pool(f["vis"], cell), decode=center(f["decode"], cell),
+                rim=pool(f["rim"], cell, "max"), rim_dir=center(f["edge_dir"], cell),
+                claim=center(f["layer"], cell) == k))
+        return out
+
+    def choose(self, measured):
+        """Glyphs and colors, in frame order. Time coherence: a cell keeps its glyph until its
+        tone moves more than look.hold away from the tone it was drawn at, and an edge glyph
+        turns on above the threshold but only off below (1 - edge_hold) x it."""
+        L = self.L; hold, eh = L.get("hold", 0.0), L.get("edge_hold", 0.0)
+        parts = []
+        for m in measured:
+            layer = self.P["layers"][m["k"]]
+            order, cov = ramp(layer["cell"], layer["font"])
+            b = m["b"]
+            st = self.state.get(m["k"])
+            live = (m["vis"] >= 1) & ~m["decode"]                 # transitions always follow the picture
+            held = b if st is None else np.where(live & (np.abs(b - st["b"]) <= hold), st["b"], b)
+            idx = order[np.abs((held ** L["cover_gamma"] * cov[-1])[..., None] - cov).argmin(-1)]
+
+            # A thin edge glyph in a bright cell reads as a hole: keep edges out of the light.
+            band = (held > 0.08) & (held < L["edge_max"])
+            strict = (m["edge"] > 1) & (m["coh"] > L["edge_coherence"]) & band
+            if st is None:
+                edge, which = strict, m["which"]
+            else:
+                keep = st["edge"] & live & (m["edge"] > 1 - eh) & (m["coh"] > L["edge_coherence"] * (1 - eh)) & band
+                edge = keep | strict
+                which = np.where(keep, st["which"], m["which"])
+            self.state[m["k"]] = dict(b=held, edge=edge, which=which)
+            idx = np.where(edge, EDGE0 + which, idx)
+
+            base = m["base"]
+            hue = base / np.maximum(base.max(-1, keepdims=True), 1e-3)
+            # Perceived brightness ~ ink coverage x stroke brightness: strokes stay bright, coverage carries tone.
+            fg = hue * ((L["stroke"] + (1 - L["stroke"]) * b) * L["gain"])[..., None]
+            fg = np.where(edge[..., None], fg * 1.25, fg) + m["over"]
+            dark = idx == order[0]
+            idx = np.where(dark, DOT0, idx)
+            fg = np.where(dark[..., None], np.maximum(fg, hue * L["dot"]), fg)
+            bg = base * L["bg"]                                   # zero on black: a hero on black stays alone
+
+            sp = m["spark"]
+            idx = np.where(sp > 1.0, SPARK0 + 1, np.where(sp > 0.5, SPARK0, idx))
+
+            # Build and disperse: hidden cells are blank, cells mid-transition show scrambled glyphs.
+            vis, decode = m["vis"], m["decode"]
+            idx = np.where(decode, self.rng.integers(3, len(RAMP), idx.shape), idx)
+            fg = fg * np.where(decode, 0.5 + vis, vis)[..., None]
+            bg = bg * vis[..., None]
+            idx = np.where(vis <= 0, 0, idx)
+
+            # The hero's outline while its body is empty.
+            rim, rd = m["rim"], m["rim_dir"]
+            out = (rim.max(-1) > 0) & (rd >= 0)
+            idx = np.where(out, EDGE0 + np.maximum(rd, 0), idx)
+            fg = np.where(out[..., None], np.maximum(fg, rim), fg)
+            parts.append((layer, idx.astype(np.int16), fg.astype(np.float32), bg.astype(np.float32), m["claim"]))
+        return parts
+
+    def render(self, f, layers_used):
+        return compose(self.choose(self.measure(f, layers_used)), f["rgb"].shape[1::-1])
+
+
+def compose(parts, size):
+    """Glyph grids -> HDR picture; layers drawn back to front, a nearer one covers where it claims."""
+    out = None
+    for layer, idx, fg, bg, claim in parts:
+        img = draw(layer, idx, fg, bg, size)
+        if out is None:
+            out = img
+        else:
+            c = expand(layer, claim, size)
+            out[c] = img[c]
+    return out
