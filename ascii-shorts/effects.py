@@ -11,7 +11,7 @@ Stages:
 """
 import numpy as np
 from PIL import Image
-from analyze import PW, PH
+from analyze import PW, PH, cover
 from timeline import twinkle, smoothstep
 from lights import Light, in_frame
 
@@ -368,6 +368,81 @@ class Panel(Effect):
         self.light.draw(f, self.at, g, glow=1 + f.dusk)
 
 
+class Lamps(Effect):
+    """The scene's own lights, found by lightmap.py (no positions by hand). groups: each light goes
+    to the first group it matches, by kind ("lens"/"surface"), hue ("red"/"warm"/"cool"/"white")
+    and "largest": n (the n largest that remain). A group's lights glow by base in the day and fully
+    as the light falls (Frame.dusk); "blink": {"rate", "active"} makes them take turns, left to
+    right, only within the active windows (each starting and ending off, so the loop holds);
+    "flicker" is Panel's failing tube. Lenses are drawn as discs of their found size x "grow"; a
+    surface keeps its shape and shows the night picture's own lit glass. Unmatched lights stay off."""
+    stage = "over"
+
+    def __init__(self, scene, cfg):
+        super().__init__(scene, cfg)
+        from lightmap import find, hue_of
+        from scene import ROOT
+        work = ROOT / "work" / scene.name
+        found = find(scene, work)
+        night = np.asarray(cover(Image.open(work / "night.png").convert("RGB"), PW, PH), np.float32) / 255
+        looks = scene.preset["light"]
+        self.groups, left = [], list(found)
+        for g in cfg["groups"]:
+            pick = [L for L in left if L["kind"] == g.get("kind", L["kind"]) and hue_of(L["color"]) == g.get("hue", hue_of(L["color"]))]
+            if "largest" in g:
+                pick = sorted(pick, key=lambda L: -L["px"])[:g["largest"]]
+            left = [L for L in left if L not in pick]
+            drawn = []
+            for L in sorted(pick, key=lambda L: L["x"]):
+                if L["kind"] == "lens":
+                    col = np.array(L["color"]); col = col / max(col.max(), 1e-6)
+                    lt = Light({"shape": "disc", "r": (L["w"] + L["h"]) / 4 * g.get("grow", 1.0)}, col, looks)
+                    drawn.append((lt, (L["x"], L["y"])))
+                else:
+                    lt = Light({"shape": "mask", "mask": np.array(L["mask"])}, None, looks, "surface")
+                    lt.bake(night, (L["x0"], L["y0"]))
+                    drawn.append((lt, (L["x0"], L["y0"])))
+            self.groups.append((g, drawn, self.bursts(g.get("flicker"), scene.T)))
+        print(f"lamps: {[len(d) for _, d, _ in self.groups]} lights per group, {len(left)} left off")
+
+    @staticmethod
+    def bursts(fl, T):
+        out = []
+        if fl:
+            rng = np.random.default_rng(fl.get("seed", 2))
+            n = fl.get("bursts", 4)
+            for t0 in (np.arange(n) + rng.uniform(0.15, 0.7, n)) * T / n:
+                dur = rng.uniform(0.3, 0.7)
+                out.append((t0, dur, rng.random(int(dur * 15) + 1)))
+        return out
+
+    @staticmethod
+    def flicker(bursts, t):
+        for t0, dur, steps in bursts:
+            if t0 <= t < t0 + dur:
+                v = steps[int((t - t0) * 15)]
+                return 0.0 if v < 0.45 else (0.35 if v < 0.6 else 1.0)
+        return 1.0
+
+    def apply(self, f):
+        for g, drawn, bursts in self.groups:
+            if not drawn:
+                continue
+            bl = g.get("blink")
+            if bl:
+                on_since = next((f.t - t0 for t0, t1 in bl["active"] if t0 <= f.t <= t1), None)
+                if on_since is None:
+                    continue
+                beat = int(on_since * 2 * bl.get("rate", 1.0))
+                lt, at = drawn[beat % len(drawn)]
+                lt.draw(f, at, 1.0, glow=1 + f.dusk)
+                continue
+            base = g.get("base", 0.0)
+            s = (base + (1 - base) * f.dusk) * self.flicker(bursts, f.t)
+            for lt, at in drawn:
+                lt.draw(f, at, s, glow=1 + f.dusk)
+
+
 EFFECTS = {"daycycle": DayCycle, "sun": Sun, "glitter": Glitter, "night_sky": NightSky, "stars": Stars,
            "meteors": Meteors, "aurora": Aurora, "pass": Pass,
-           "signal": Signal, "panel": Panel, "ripple": Ripple}
+           "signal": Signal, "panel": Panel, "ripple": Ripple, "lamps": Lamps}

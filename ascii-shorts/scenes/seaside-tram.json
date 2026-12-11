@@ -75,44 +75,40 @@
       }
     },
     {
-      "type": "signal",
-      "lamps": [
-        [
-          0.789,
-          0.404
-        ],
-        [
-          0.87,
-          0.404
-        ]
-      ],
-      "r": 0.019,
-      "rate": 1.0,
-      "active": [
-        [
-          1.5,
-          10.0
-        ],
-        [
-          16.5,
-          25.0
-        ]
+      "type": "lamps",
+      "groups": [
+        {
+          "kind": "lens",
+          "hue": "red",
+          "blink": {
+            "rate": 1.0,
+            "active": [
+              [
+                1.5,
+                10.0
+              ],
+              [
+                16.5,
+                25.0
+              ]
+            ]
+          },
+          "grow": 1.8
+        },
+        {
+          "kind": "surface",
+          "largest": 1,
+          "base": 0.15,
+          "flicker": {
+            "bursts": 4,
+            "seed": 2
+          }
+        },
+        {
+          "kind": "surface",
+          "base": 0.0
+        }
       ]
-    },
-    {
-      "type": "panel",
-      "layer": "town",
-      "rect": [
-        0.162,
-        0.631,
-        0.281,
-        0.723
-      ],
-      "base": 0.15,
-      "flicker": {
-        "bursts": 4,
-        "seed": 2
-      }
     }
   ],
   "depth": {
@@ -126,5 +122,6 @@
   "separation": {
     "gap": 0.6,
     "gap_px": 8
-  }
+  },
+  "night": true
 }

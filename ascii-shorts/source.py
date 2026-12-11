@@ -56,6 +56,23 @@ def generate(model, prompt, size, transparent, out):
     return out
 
 
+def edit(model, prompt, im, out, size="1024x1536"):
+    """Edit an image (the images/edits endpoint): the framing stays, so positions carry over."""
+    import io, uuid
+    buf = io.BytesIO(); im.save(buf, "PNG")
+    b = uuid.uuid4().hex
+    parts = [f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+             for k, v in (("model", model), ("prompt", prompt), ("size", size), ("quality", "medium"), ("output_format", "png"))]
+    parts.append(f'--{b}\r\nContent-Disposition: form-data; name="image"; filename="in.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
+                 + buf.getvalue() + b"\r\n")
+    parts.append(f"--{b}--\r\n".encode())
+    req = urllib.request.Request("https://api.openai.com/v1/images/edits", data=b"".join(parts),
+                                 headers={"Authorization": f"Bearer {api_key()}", "Content-Type": f"multipart/form-data; boundary={b}"})
+    with urllib.request.urlopen(req, timeout=400) as r:
+        out.write_bytes(base64.b64decode(json.load(r)["data"][0]["b64_json"]))
+    return out
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("scene", help="path to scenes/<name>.json")
@@ -70,10 +87,17 @@ def main():
         with cf.ThreadPoolExecutor(4) as ex:
             for f in cf.as_completed([ex.submit(generate, *j[:4], work / f"{j[-1]}.png") for j in jobs]):
                 print(f.result())
+        night = {}
+        if spec.get("night") and (a.force or jobs or not (work / "night.png").exists()):
+            from lightmap import still, NIGHT_PROMPT
+            print(edit(HERO_MODEL, NIGHT_PROMPT, still(spec, work), work / "night.png"))
+        if spec.get("night"):
+            from lightmap import NIGHT_PROMPT
+            night = {"night": {"model": HERO_MODEL, "edit_of": "stack", "prompt": NIGHT_PROMPT}}
         (work / "source.json").write_text(json.dumps({
             "scene": spec_path.name, "ai_generated": True,
             "generated_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-            **{j[-1]: {"model": j[0], "prompt": j[1]} for j in code_prompts(spec)}}, ensure_ascii=False, indent=2))
+            **{j[-1]: {"model": j[0], "prompt": j[1]} for j in code_prompts(spec)}, **night}, ensure_ascii=False, indent=2))
         return
     bg_prompt, hero_prompt = prompts(spec)
     jobs = [(BG_MODEL, bg_prompt, "1024x1536", False, work / "background.png"),

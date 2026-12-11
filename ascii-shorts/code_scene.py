@@ -65,6 +65,7 @@ class CodeScene:
     def __init__(self, scene_path, preset):
         scene_path = pathlib.Path(scene_path)
         self.spec = json.loads(scene_path.read_text())
+        self.name = scene_path.stem
         self.preset = preset
         self.T = preset["seconds"]
         self.depth_cfg = self.spec.get("depth")
