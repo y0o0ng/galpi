@@ -213,7 +213,11 @@ class Pass(Effect):
         self.line = scene.ground(cfg["behind"]) + int(cfg.get("sink", 0.07) * self.h)
         lum = self.img @ LUM
         ys = np.arange(self.h)[:, None] / self.h
-        self.win = ((self.img[..., 2] > self.img[..., 0] + 0.05) & (lum > 0.45) & (ys > 0.2) & (ys < 0.6))[..., None].astype(np.float32)
+        win = (self.img[..., 2] > self.img[..., 0] + 0.05) & (lum > 0.45) & (ys > 0.2) & (ys < 0.6) & (self.a[..., 0] > 0.5)
+        # its windows light up at dusk: a warm surface light shaped like the glass, one per direction
+        wc = cfg.get("window_color", [1.0, 0.78, 0.45])
+        self.windows = {1: Light({"shape": "mask", "mask": win}, wc, scene.preset["light"], profile="surface"),
+                        -1: Light({"shape": "mask", "mask": win[:, ::-1]}, wc, scene.preset["light"], profile="surface")}
         # headlight: an ellipse on the sprite, given in fractions of the sprite (facing right)
         hl = cfg.get("headlight")
         if hl:
@@ -229,8 +233,8 @@ class Pass(Effect):
             q = (f.t - t0) / (t1 - t0)
             u = smoothstep(0, 1, q) * 0.3 + q * 0.7
             x0 = int(-self.w + u * (PW + self.w)) if d > 0 else int(PW - u * (PW + self.w))
-            img, a, win = (self.img, self.a, self.win) if d > 0 else (self.img[:, ::-1], self.a[:, ::-1], self.win[:, ::-1])
-            lit = img * f.mul + win * s * np.array([1.4, 0.95, 0.5], np.float32)
+            img, a = (self.img, self.a) if d > 0 else (self.img[:, ::-1], self.a[:, ::-1])
+            lit = img * f.mul
             y0 = self.line - self.h
             xa, xb = max(x0, 0), min(x0 + self.w, PW)
             if xb <= xa:
@@ -238,6 +242,7 @@ class Pass(Effect):
             sl = slice(xa - x0, xb - x0)
             f.rgb[y0:y0 + self.h, xa:xb] = f.rgb[y0:y0 + self.h, xa:xb] * (1 - a[:, sl]) + lit[:, sl] * a[:, sl]
             f.spark[y0:y0 + self.h, xa:xb] *= 1 - a[:, sl, 0]
+            self.windows[d].draw(f, (x0, y0), float(smoothstep(0.1, 0.6, s)), glow=1 + s)
             if self.cfg.get("headlight"):
                 lx = x0 + self.lamp[0] if d > 0 else x0 + self.w - 1 - self.lamp[0]
                 self.lamp_light.draw(f, (lx, y0 + self.lamp[1]), float(smoothstep(0.2, 0.6, s)), glow=1 + s)
@@ -265,24 +270,17 @@ class Signal(Effect):
 
 
 class Panel(Effect):
-    """A lit panel on a layer (a vending machine's front, a shop window): rect [x0, y0, x1, y1] as
-    fractions of the frame. It keeps its own light while the scene darkens and spills a soft
-    glow around it, stronger as the light falls (Frame.dusk); base is how much it glows by day."""
+    """A lit surface on a layer (a vending machine's front, a shop window): rect [x0, y0, x1, y1]
+    as fractions of the frame. A surface light (lights.py) that keeps the layer's own picture,
+    glowing by `base` in the day and fully as the light falls (Frame.dusk). flicker: a failing
+    tube, a few short bursts of stutter in the loop and steady the rest of the time."""
     stage = "over"
 
     def __init__(self, scene, cfg):
         super().__init__(scene, cfg)
-        x0, y0, x1, y1 = cfg["rect"]
-        x0, x1, y0, y1 = x0 * PW, x1 * PW, y0 * PH, y1 * PH
-        self.src = scene.layer_rgb[cfg["layer"]]
-        # inside: 1; outside: distance to the rectangle, for the spill
-        dx = np.maximum(np.maximum(x0 - scene.px, scene.px - x1), 0)
-        dy = np.maximum(np.maximum(y0 - scene.py, scene.py - y1), 0)
-        d = np.hypot(dx, dy)
-        self.inside = np.clip(1 - d / 3, 0, 1)[..., None]
-        self.spill = np.exp(-d / (cfg.get("spill", 0.08) * PW))[..., None] * (1 - self.inside)
-        self.col = np.array(cfg.get("color", [0.85, 0.95, 1.0]), np.float32)
-        # a failing tube: a few short bursts of stutter in the loop, steady the rest of the time
+        shape, self.at = in_frame({"shape": "rect", "rect": cfg["rect"]})
+        self.light = Light(shape, cfg.get("color"), scene.preset["light"], profile="surface")
+        self.light.bake(scene.layer_rgb[cfg["layer"]], self.at)
         fl = cfg.get("flicker")
         self.bursts = []
         if fl:
@@ -302,9 +300,9 @@ class Panel(Effect):
         return 1.0
 
     def apply(self, f):
-        g = (self.cfg.get("base", 0.15) + (1 - self.cfg.get("base", 0.15)) * f.dusk) * self.flicker(f.t)
-        lit = self.src * (0.85 + 0.25 * g)            # its own picture, so the goods inside stay readable
-        f.rgb = f.rgb * (1 - self.inside * g) + lit * self.inside * g + self.spill * self.col * 0.3 * g
+        base = self.cfg.get("base", 0.15)
+        g = (base + (1 - base) * f.dusk) * self.flicker(f.t)
+        self.light.draw(f, self.at, g, glow=1 + f.dusk)
 
 
 EFFECTS = {"daycycle": DayCycle, "sun": Sun, "glitter": Glitter, "night_sky": NightSky, "stars": Stars,

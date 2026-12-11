@@ -144,6 +144,10 @@
     "sparkle": 1.2,
     "point": 0.5,
     "rim_min": 5,
-    "blend": 0.55
+    "blend": 0.55,
+    "surface_gain": 1.0,
+    "surface_core": 0.1,
+    "surface_white": 0.15,
+    "surface_halo": 0.15
   }
 }
