@@ -4,7 +4,15 @@ scenes/<name>.json:
   {"kind": "code", "light": "...",
    "images": {"<name>": {"prompt": "...", "size": "1024x1536", "transparent": true}, ...},
    "stack": ["<back>", ..., "<front>"],          full-frame layers, back to front
-   "effects": [{"type": "daycycle"}, {"type": "pass", "image": "tram", "behind": "town", ...}, ...]}
+   "effects": [{"type": "daycycle"}, {"type": "pass", "image": "tram", "behind": "town", ...}, ...],
+   "depth": {"far": 0, "near": 1, "soften": 0.6, "contrast": 0.35, "haze": 0.35}}   optional
+
+Depth: glyph size changes only where the picture is really cut, along a layer's own outline:
+what shows of the backdrop (sky, sea) is drawn in the far cells, the layers and sprites in the
+near ones. Inside a layer, distance is continuous (a road running back to a track): a depth model
+gives it per pixel, and the farther a pixel the softer, flatter and the more it takes the color
+of the sky at the horizon (aerial perspective: the air between lightens distant things, it does
+not darken them; at dusk they take the dusk).
 
 The first layer of the stack is the backdrop. If it is opaque, it is a sky-and-sea plate: its
 horizon (the row where brightness jumps most) splits sky from sea. If it is transparent, there
@@ -14,7 +22,7 @@ transparent is exact, so the masks need no segmentation model.
 import json, pathlib
 import numpy as np
 from PIL import Image
-from analyze import PW, PH, cover
+from analyze import PW, PH, cover, blur, depth_map
 from effects import EFFECTS, LUM
 from scene import ROOT
 
@@ -33,6 +41,8 @@ class Frame:
         self.sea_lum = None                          # the moving sea's brightness, if Ripple ran
         self.mul = np.ones(3, np.float32)            # how the layers above the backdrop are lit
         self.add = np.zeros(3, np.float32)           # light their bright parts (snow) catch
+        self.solid = scene.cover.copy()              # where a layer or a sprite covers the backdrop
+        self.haze = None                             # the sky's color at the horizon, this frame
 
 
 class CodeScene:
@@ -41,7 +51,9 @@ class CodeScene:
         self.spec = json.loads(scene_path.read_text())
         self.preset = preset
         self.T = preset["seconds"]
-        self.layers_used = [preset["clip"]["layer"]]
+        self.depth_cfg = self.spec.get("depth")
+        self.layers_used = ([self.depth_cfg["far"], self.depth_cfg["near"]] if self.depth_cfg
+                            else [preset["clip"]["layer"]])
         work = ROOT / "work" / scene_path.stem
         self.images = {k: Image.open(work / f"{k}.png").convert("RGBA") for k in self.spec["images"]}
         self.layer_rgb, self.layer_alpha = {}, {}
@@ -70,10 +82,44 @@ class CodeScene:
             self.cover = np.maximum(self.cover, self.layer_alpha[k])
         # bright parts of a layer (snow, white walls) catch colored light from the sky
         self.catch = {k: np.clip((self.layer_rgb[k] @ LUM - 0.45) / 0.5, 0, 1)[..., None] for k in self.above}
+        if self.depth_cfg:
+            self.recede(work)
         py, px = np.mgrid[0:PH, 0:PW].astype(np.float32)
         self.py, self.px = py, px
         self.effects = [EFFECTS[e["type"]](self, e) for e in self.spec["effects"]]
         print(f"code scene: layers {self.spec['stack']}, horizon {self.horizon}, effects {[e['type'] for e in self.spec['effects']]}")
+
+    def recede(self, work):
+        """Run the depth model once on the still scene (cached). The layers are still, so softening
+        and flattening by distance is done once here; the haze takes the sky's color, which changes
+        per frame, so it is mixed in frame()."""
+        cache = work / "depth.npy"
+        if cache.exists():
+            d = np.load(cache)
+        else:
+            still = self.backdrop.copy()
+            for k in self.above:
+                a = self.layer_alpha[k][..., None]
+                still = still * (1 - a) + self.layer_rgb[k] * a
+            d = depth_map(Image.fromarray((np.clip(still, 0, 1) * 255).astype(np.uint8)))
+            np.save(cache, d)
+        lo, hi = np.percentile(d[self.cover > 0.5], [5, 95])
+        self.far = np.clip((hi - d) / max(hi - lo, 1e-6), 0, 1).astype(np.float32)   # 0 near .. 1 far
+        c = self.depth_cfg
+        w = self.far[..., None]
+        self.haze_w = (w * c.get("haze", 0.35)).astype(np.float32)
+        for k in self.above:
+            rgb = self.layer_rgb[k]
+            soft = np.stack([blur(rgb[..., i], 3) for i in range(3)], -1)
+            rgb = rgb + (soft - rgb) * w * c.get("soften", 0.6)
+            mean = np.stack([blur(rgb[..., i], 24) for i in range(3)], -1)
+            self.layer_rgb[k] = (mean + (rgb - mean) * (1 - c.get("contrast", 0.35) * w)).astype(np.float32)
+
+    def far_at(self, row):
+        """How far a sprite running along this row is (the layers' depth there, in the middle)."""
+        if not self.depth_cfg:
+            return 0.0
+        return float(np.median(self.far[row, PW // 4:3 * PW // 4][self.cover[row, PW // 4:3 * PW // 4] > 0.5]))
 
     def ground(self, k):
         """The row in the middle of the frame below which layer k stays solid (a track, a ridge):
@@ -86,20 +132,35 @@ class CodeScene:
         for e in self.effects:
             if e.stage == "backdrop":
                 e.apply(f)
+        if self.depth_cfg:
+            band = f.rgb[max(self.horizon - 80, 0):max(self.horizon - 10, 1)]
+            f.haze = band.reshape(-1, 3).mean(0) if band.size else f.rgb.reshape(-1, 3).mean(0)
         for k in self.above:
             for e in self.effects:
                 if e.stage == "sprite" and e.cfg.get("behind") == k:
                     e.apply(f)
             a = self.layer_alpha[k][..., None]
             lit = self.layer_rgb[k] * f.mul + self.catch[k] * f.add
+            if f.haze is not None:
+                lit = lit + (f.haze - lit) * self.haze_w
             f.rgb = f.rgb * (1 - a) + lit * a
             f.spark = f.spark * (1 - a[..., 0])
         for e in self.effects:
             if e.stage == "over":
                 e.apply(f)
-        return dict(rgb=f.rgb.astype(np.float32), spark=f.spark, layer=np.full((PH, PW), self.layers_used[0], np.int8),
+        if self.depth_cfg:
+            layer = np.where(f.solid > 0.5, self.depth_cfg["near"], self.depth_cfg["far"]).astype(np.int8)
+        else:
+            layer = np.full((PH, PW), self.layers_used[0], np.int8)
+        return dict(rgb=f.rgb.astype(np.float32), spark=f.spark, layer=layer,
                     vis=np.ones((PH, PW), np.float32), decode=np.zeros((PH, PW), bool),
                     rim=np.zeros((PH, PW, 3), np.float32), edge_dir=np.full((PH, PW), -1, np.int8))
 
     def rest(self):
-        return np.clip(self.frame(0.0)["rgb"], 0, 1)
+        """The still the renderer takes its exposure from: the picture as generated, without the
+        haze (haze lifts far darks, which would raise the black point and blank a dark dusk sky)."""
+        w, self.haze_w = getattr(self, "haze_w", None), 0.0
+        try:
+            return np.clip(self.frame(0.0)["rgb"], 0, 1)
+        finally:
+            self.haze_w = w

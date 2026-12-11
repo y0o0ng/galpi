@@ -260,6 +260,8 @@ class Pass(Effect):
         lum = self.img @ LUM
         ys = np.arange(self.h)[:, None] / self.h
         win = (self.img[..., 2] > self.img[..., 0] + 0.05) & (lum > 0.45) & (ys > 0.2) & (ys < 0.6) & (self.a[..., 0] > 0.5)
+        # as far as the layers are where it runs: the same haze as a layer pixel at that depth
+        self.haze_w = scene.far_at(self.line) * scene.depth_cfg.get("haze", 0.35) if scene.depth_cfg else 0.0
         # its windows light up at dusk: a warm surface light shaped like the glass, one per direction
         wc = cfg.get("window_color", [1.0, 0.78, 0.45])
         self.windows = {1: Light({"shape": "mask", "mask": win}, wc, scene.preset["light"], "surface"),
@@ -281,6 +283,8 @@ class Pass(Effect):
             x0 = int(-self.w + u * (PW + self.w)) if d > 0 else int(PW - u * (PW + self.w))
             img, a = (self.img, self.a) if d > 0 else (self.img[:, ::-1], self.a[:, ::-1])
             lit = img * f.mul
+            if f.haze is not None:
+                lit = lit + (f.haze - lit) * self.haze_w
             y0 = self.line - self.h
             xa, xb = max(x0, 0), min(x0 + self.w, PW)
             if xb <= xa:
@@ -288,6 +292,7 @@ class Pass(Effect):
             sl = slice(xa - x0, xb - x0)
             f.rgb[y0:y0 + self.h, xa:xb] = f.rgb[y0:y0 + self.h, xa:xb] * (1 - a[:, sl]) + lit[:, sl] * a[:, sl]
             f.spark[y0:y0 + self.h, xa:xb] *= 1 - a[:, sl, 0]
+            f.solid[y0:y0 + self.h, xa:xb] = np.maximum(f.solid[y0:y0 + self.h, xa:xb], a[:, sl, 0])
             self.windows[d].draw(f, (x0, y0), float(smoothstep(0.1, 0.6, s)), glow=1 + s)
             if self.cfg.get("headlight"):
                 lx = x0 + self.lamp[0] if d > 0 else x0 + self.w - 1 - self.lamp[0]
