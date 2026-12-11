@@ -93,6 +93,9 @@ class CodeScene:
             lit = self.layer_rgb[k] * f.mul + self.catch[k] * f.add
             f.rgb = f.rgb * (1 - a) + lit * a
             f.spark = f.spark * (1 - a[..., 0])
+        for e in self.effects:
+            if e.stage == "over":
+                e.apply(f)
         return dict(rgb=f.rgb.astype(np.float32), spark=f.spark, layer=np.full((PH, PW), self.layers_used[0], np.int8),
                     vis=np.ones((PH, PW), np.float32), decode=np.zeros((PH, PW), bool),
                     rim=np.zeros((PH, PW, 3), np.float32), edge_dir=np.full((PH, PW), -1, np.int8))

@@ -7,6 +7,7 @@ Stages:
   backdrop  paints or grades what is behind every full-frame layer (sky, sea)
   sprite    draws a moving image between two layers (its "behind" layer covers it)
   grade     how full-frame layers above the backdrop are lit (sets Frame.mul / Frame.add)
+  over      lights on the layers themselves (a signal lamp, a lit window), drawn after them
 """
 import numpy as np
 from PIL import Image
@@ -237,5 +238,59 @@ class Pass(Effect):
             f.rgb = f.rgb + (s * (np.exp(-(r / 9) ** 2) * 3.0 + np.exp(-r / 60) * 0.3))[..., None] * np.array([1.0, 0.85, 0.55], np.float32)
 
 
+# ---------------------------------------------------------------- lights on the layers
+class Signal(Effect):
+    """Crossing lamps that blink in turn while something passes: lamps [[x, y], ...] and radius r
+    as fractions of the frame width/height, active [[t0, t1], ...], rate blinks per second.
+    Each window should start and end with the lamps off, so the loop stays exact."""
+    stage = "over"
+
+    def __init__(self, scene, cfg):
+        super().__init__(scene, cfg)
+        self.lamps = [(x * PW, y * PH) for x, y in cfg["lamps"]]
+        self.r = cfg.get("r", 0.018) * PW
+        self.col = np.array(cfg.get("color", [1.0, 0.18, 0.08]), np.float32)
+
+    def apply(self, f):
+        on_since = next((f.t - t0 for t0, t1 in self.cfg["active"] if t0 <= f.t <= t1), None)
+        if on_since is None:
+            return
+        beat = int(on_since * 2 * self.cfg.get("rate", 1.0))
+        for i, (x, y) in enumerate(self.lamps):
+            if beat % len(self.lamps) != i:
+                continue
+            r = radial(x, y, f.x, f.y)
+            face = np.clip(1.2 - r / self.r, 0, 1) ** 0.5
+            f.rgb = f.rgb * (1 - face[..., None] * 0.6) + (face * 2.4 + np.exp(-r / (3 * self.r)) * (0.5 + 0.4 * f.dusk))[..., None] * self.col
+            iy, ix = int(y), int(x)
+            f.spark[iy, ix] = max(f.spark[iy, ix], 1.2)
+
+
+class Panel(Effect):
+    """A lit panel on a layer (a vending machine's front, a shop window): rect [x0, y0, x1, y1] as
+    fractions of the frame. It keeps its own light while the scene darkens and spills a soft
+    glow around it, stronger as the light falls (Frame.dusk); base is how much it glows by day."""
+    stage = "over"
+
+    def __init__(self, scene, cfg):
+        super().__init__(scene, cfg)
+        x0, y0, x1, y1 = cfg["rect"]
+        x0, x1, y0, y1 = x0 * PW, x1 * PW, y0 * PH, y1 * PH
+        self.src = scene.layer_rgb[cfg["layer"]]
+        # inside: 1; outside: distance to the rectangle, for the spill
+        dx = np.maximum(np.maximum(x0 - scene.px, scene.px - x1), 0)
+        dy = np.maximum(np.maximum(y0 - scene.py, scene.py - y1), 0)
+        d = np.hypot(dx, dy)
+        self.inside = np.clip(1 - d / 3, 0, 1)[..., None]
+        self.spill = np.exp(-d / (cfg.get("spill", 0.08) * PW))[..., None] * (1 - self.inside)
+        self.col = np.array(cfg.get("color", [0.85, 0.95, 1.0]), np.float32)
+
+    def apply(self, f):
+        g = self.cfg.get("base", 0.15) + (1 - self.cfg.get("base", 0.15)) * f.dusk
+        lit = self.src * (0.85 + 0.25 * g)            # its own picture, so the goods inside stay readable
+        f.rgb = f.rgb * (1 - self.inside * g) + lit * self.inside * g + self.spill * self.col * 0.3 * g
+
+
 EFFECTS = {"daycycle": DayCycle, "sun": Sun, "glitter": Glitter, "night_sky": NightSky, "stars": Stars,
-           "meteors": Meteors, "aurora": Aurora, "pass": Pass}
+           "meteors": Meteors, "aurora": Aurora, "pass": Pass,
+           "signal": Signal, "panel": Panel}
