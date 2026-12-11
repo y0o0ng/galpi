@@ -5,7 +5,13 @@ scenes/<name>.json:
    "images": {"<name>": {"prompt": "...", "size": "1024x1536", "transparent": true}, ...},
    "stack": ["<back>", ..., "<front>"],          full-frame layers, back to front
    "effects": [{"type": "daycycle"}, {"type": "pass", "image": "tram", "behind": "town", ...}, ...],
-   "depth": {"far": 0, "near": 1, "soften": 0.6, "contrast": 0.35, "haze_max": 0.3, "air": 8}}   optional
+   "depth": {"far": 0, "near": 1, "soften": 0.6, "contrast": 0.35, "haze_max": 0.3, "air": 8},   optional
+   "separation": {"gap": 0.6, "gap_px": 8}}   optional
+
+Separation, along the outlines the layers give exactly: gap darkens what lies just behind a
+nearer layer's (or sprite's) edge, softly, like the line an illustrator leaves
+between things. Separation is wanted at the edges; filling the near layers with a cell
+background was tried and only smeared them.
 
 Depth: glyph size changes only where the picture is really cut, along a layer's own outline:
 what shows of the backdrop (sky, sea) is drawn in the far cells, the layers and sprites in the
@@ -28,6 +34,13 @@ from PIL import Image
 from analyze import PW, PH, cover, blur, depth_map
 from effects import EFFECTS, LUM
 from scene import ROOT
+
+
+def gap_ring(alpha, px):
+    """A soft band just outside a shape: how much of what lies behind its edge is shadowed, full
+    at the edge and gone about px out. Thin things (wires) get one too, which helps them read
+    against the sky. (A cell-wide hard band was tried: it reads as a cut-out outline.)"""
+    return np.clip(blur(alpha, px) * 2 - alpha * 2, 0, 1).astype(np.float32)
 
 
 class Frame:
@@ -87,6 +100,9 @@ class CodeScene:
         self.catch = {k: np.clip((self.layer_rgb[k] @ LUM - 0.45) / 0.5, 0, 1)[..., None] for k in self.above}
         if self.depth_cfg:
             self.recede(work)
+        self.sep = self.spec.get("separation", {})
+        self.gaps = {k: gap_ring(self.layer_alpha[k], self.sep.get("gap_px", 8)) * self.sep["gap"]
+                     for k in self.above} if self.sep.get("gap") else {}
         py, px = np.mgrid[0:PH, 0:PW].astype(np.float32)
         self.py, self.px = py, px
         self.effects = [EFFECTS[e["type"]](self, e) for e in self.spec["effects"]]
@@ -146,6 +162,8 @@ class CodeScene:
             for e in self.effects:
                 if e.stage == "sprite" and e.cfg.get("behind") == k:
                     e.apply(f)
+            if k in self.gaps:
+                f.rgb = f.rgb * (1 - self.gaps[k][..., None])
             a = self.layer_alpha[k][..., None]
             lit = self.layer_rgb[k] * f.mul + self.catch[k] * f.add
             if f.haze is not None:

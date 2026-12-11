@@ -262,6 +262,12 @@ class Pass(Effect):
         win = (self.img[..., 2] > self.img[..., 0] + 0.05) & (lum > 0.45) & (ys > 0.2) & (ys < 0.6) & (self.a[..., 0] > 0.5)
         # as far as the layers are where it runs: the same haze as a layer pixel at that depth
         self.haze_w = scene.haze_at(self.line)
+        sep = scene.sep
+        if sep.get("gap"):
+            from code_scene import gap_ring
+            px = sep.get("gap_px", 8)
+            padded = np.pad(self.a[..., 0], px)
+            self.gap = gap_ring(padded, px) * sep["gap"]   # the sprite's ring, a margin wider than it
         # its windows light up at dusk: a warm surface light shaped like the glass, one per direction
         wc = cfg.get("window_color", [1.0, 0.78, 0.45])
         self.windows = {1: Light({"shape": "mask", "mask": win}, wc, scene.preset["light"], "surface"),
@@ -290,6 +296,12 @@ class Pass(Effect):
             if xb <= xa:
                 continue
             sl = slice(xa - x0, xb - x0)
+            if hasattr(self, "gap"):
+                g = self.gap if d > 0 else self.gap[:, ::-1]
+                m = g.shape[0] - self.h >> 1
+                gy0, gx0 = y0 - m, x0 - m
+                ya, yb, gxa, gxb = max(gy0, 0), min(gy0 + g.shape[0], PH), max(gx0, 0), min(gx0 + g.shape[1], PW)
+                f.rgb[ya:yb, gxa:gxb] *= 1 - g[ya - gy0:yb - gy0, gxa - gx0:gxb - gx0, None]
             f.rgb[y0:y0 + self.h, xa:xb] = f.rgb[y0:y0 + self.h, xa:xb] * (1 - a[:, sl]) + lit[:, sl] * a[:, sl]
             f.spark[y0:y0 + self.h, xa:xb] *= 1 - a[:, sl, 0]
             f.solid[y0:y0 + self.h, xa:xb] = np.maximum(f.solid[y0:y0 + self.h, xa:xb], a[:, sl, 0])
