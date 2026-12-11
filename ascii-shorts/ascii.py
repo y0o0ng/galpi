@@ -85,7 +85,7 @@ class Ascii:
                 k=k, base=base, over=rgb - base,              # HDR light beyond white: it goes to the glow
                 b=np.clip((tone_of(base) - self.lo) / max(self.hi - self.lo, 1e-6), 0, 1),
                 edge=mag / self.edge_cut[tuple(cell)], coh=coh, which=which,
-                spark=center(f["spark"], cell), vis=pool(f["vis"], cell), decode=center(f["decode"], cell),
+                spark=center(f["spark"], cell), point=center(f["rgb"], cell), vis=pool(f["vis"], cell), decode=center(f["decode"], cell),
                 rim=pool(f["rim"], cell, "max"), rim_dir=center(f["edge_dir"], cell),
                 claim=center(f["layer"], cell) == k))
         return out
@@ -129,6 +129,11 @@ class Ascii:
 
             sp = m["spark"]
             idx = np.where(sp > 1.0, SPARK0 + 1, np.where(sp > 0.5, SPARK0, idx))
+            # a sparkle has the color of the point that sparkles, not of its cell: a white gleam
+            # on a red lamp stays white
+            pt = np.maximum(m["point"], 0)
+            pt_hue = pt / np.maximum(pt.max(-1, keepdims=True), 1e-3)
+            fg = np.where((sp > 0.5)[..., None], pt_hue * fg.max(-1, keepdims=True), fg)
 
             # Build and disperse: hidden cells are blank, cells mid-transition show scrambled glyphs.
             vis, decode = m["vis"], m["decode"]

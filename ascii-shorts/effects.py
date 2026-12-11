@@ -27,6 +27,19 @@ def radial(cx, cy, x, y):
     return np.hypot(x - cx, y - cy)
 
 
+def highlight(f, x, y, r, power=1.0, cell=(8, 12)):
+    """A white gleam toward the upper left of a light, like the shine on a lamp's glass. It is
+    snapped to one glyph cell's center (cell = the scene layer's glyph cell, px) so that exactly
+    that cell reads it as a sparkle, and is pure white there so the glyph comes out white."""
+    cw, ch = cell
+    hx = int((x - 0.3 * r) // cw) * cw + cw // 2
+    hy = int((y - 0.3 * r) // ch) * ch + ch // 2
+    if not (2 <= hx < PW - 2 and 2 <= hy < PH - 2):
+        return
+    f.rgb[hy - 2:hy + 3, hx - 2:hx + 3] = 2.0 * power
+    f.spark[hy, hx] = max(f.spark[hy, hx], 1.5 * power)
+
+
 class Effect:
     stage = "backdrop"
 
@@ -56,9 +69,10 @@ class DayCycle(Effect):
         base = f.rgb
         lum = (base @ LUM)[..., None]
         sky = base * (1 - s) + self.grad * (0.45 + 0.9 * lum) * s
-        sea = base * ((1 - s) + s * np.array([0.55, 0.32, 0.38], np.float32))
+        sea = base * ((1 - s) + s * np.array([0.7, 0.45, 0.5], np.float32))
         f.rgb = f.sky * sky + (1 - f.sky) * sea
-        f.mul = f.mul * ((1 - s) + s * np.array([0.95, 0.62, 0.5], np.float32) * 0.75)
+        # the glyph range is set on the day picture, so dusk dims only as far as the glyphs stay full
+        f.mul = f.mul * ((1 - s) + s * np.array([1.05, 0.72, 0.6], np.float32) * self.cfg.get("dim", 0.95))
 
 
 class Sun(Effect):
@@ -236,6 +250,8 @@ class Pass(Effect):
             lx = x0 + self.lamp[1] if d > 0 else x0 + self.w - 1 - self.lamp[1]
             r = radial(lx, ly, f.x, f.y)
             f.rgb = f.rgb + (s * (np.exp(-(r / 9) ** 2) * 3.0 + np.exp(-r / 60) * 0.3))[..., None] * np.array([1.0, 0.85, 0.55], np.float32)
+            if s > 0.3 and 0 <= ly < PH and 0 <= lx < PW:
+                highlight(f, lx, ly, 18, min(1.0, (s - 0.3) / 0.4))
 
 
 # ---------------------------------------------------------------- lights on the layers
@@ -262,8 +278,7 @@ class Signal(Effect):
             r = radial(x, y, f.x, f.y)
             face = np.clip(1.2 - r / self.r, 0, 1) ** 0.5
             f.rgb = f.rgb * (1 - face[..., None] * 0.6) + (face * 2.4 + np.exp(-r / (3 * self.r)) * (0.5 + 0.4 * f.dusk))[..., None] * self.col
-            iy, ix = int(y), int(x)
-            f.spark[iy, ix] = max(f.spark[iy, ix], 1.2)
+            highlight(f, x, y, self.r)
 
 
 class Panel(Effect):
@@ -284,9 +299,27 @@ class Panel(Effect):
         self.inside = np.clip(1 - d / 3, 0, 1)[..., None]
         self.spill = np.exp(-d / (cfg.get("spill", 0.08) * PW))[..., None] * (1 - self.inside)
         self.col = np.array(cfg.get("color", [0.85, 0.95, 1.0]), np.float32)
+        # a failing tube: a few short bursts of stutter in the loop, steady the rest of the time
+        fl = cfg.get("flicker")
+        self.bursts = []
+        if fl:
+            rng = np.random.default_rng(fl.get("seed", 2))
+            n, T = fl.get("bursts", 4), scene.T
+            starts = (np.arange(n) + rng.uniform(0.15, 0.7, n)) * T / n
+            for t0 in starts:
+                dur = rng.uniform(0.3, 0.7)
+                steps = rng.random(int(dur * 15) + 1)             # 15 states a second
+                self.bursts.append((t0, dur, steps))
+
+    def flicker(self, t):
+        for t0, dur, steps in self.bursts:
+            if t0 <= t < t0 + dur:
+                v = steps[int((t - t0) * 15)]
+                return 0.0 if v < 0.45 else (0.35 if v < 0.6 else 1.0)  # off, dim, or back on
+        return 1.0
 
     def apply(self, f):
-        g = self.cfg.get("base", 0.15) + (1 - self.cfg.get("base", 0.15)) * f.dusk
+        g = (self.cfg.get("base", 0.15) + (1 - self.cfg.get("base", 0.15)) * f.dusk) * self.flicker(f.t)
         lit = self.src * (0.85 + 0.25 * g)            # its own picture, so the goods inside stay readable
         f.rgb = f.rgb * (1 - self.inside * g) + lit * self.inside * g + self.spill * self.col * 0.3 * g
 
