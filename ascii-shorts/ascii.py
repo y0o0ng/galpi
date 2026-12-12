@@ -104,7 +104,9 @@ def ink_pick(target, c, noise):
     lo = np.clip(np.searchsorted(c, target, side="right") - 1, 0, len(c) - 1)
     hi = np.minimum(lo + 1, len(c) - 1)
     frac = np.where(hi > lo, (target - c[lo]) / np.maximum(c[hi] - c[lo], 1e-6), 0)
-    return np.where(frac > noise, hi, lo)
+    # Not between the emptiest glyph and the next: a stroke is drawn bright, so a dithered dot on
+    # near-black reads as a star, not as a faint tone. There the nearest glyph is kept.
+    return np.where(lo == 0, np.where(frac > 0.5, hi, lo), np.where(frac > noise, hi, lo))
 
 
 def blur_cells(a, sigma):
