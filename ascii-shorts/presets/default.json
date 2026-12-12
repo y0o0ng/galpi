@@ -109,7 +109,24 @@
       "light": 0.4,
       "sigma": 8
     },
-    "bright_sat": 0.5
+    "bright_sat": 0.5,
+    "styles": {
+      "sky": {
+        "glyphs": " .'\":;+co%&@"
+      },
+      "sea": {
+        "glyphs": " .-~=≈≡"
+      },
+      "foliage": {
+        "glyphs": " .,:;co%&@"
+      },
+      "wall": {
+        "glyphs": " .:;+x#"
+      },
+      "ground": {
+        "glyphs": " ._-=+x%"
+      }
+    }
   },
   "glow": {
     "strength": 0.6,

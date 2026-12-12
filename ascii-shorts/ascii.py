@@ -12,6 +12,7 @@ light that brightens one corner does not re-expose the whole frame.
 import numpy as np
 from PIL import Image, ImageFilter
 from raster import RAMP, SPARK0, EDGE0, DOT0, ramp, draw, expand
+from materials import STYLES
 
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
 
@@ -96,6 +97,7 @@ class Ascii:
                 b=np.clip((tone_of(base) - self.lo) / max(self.hi - self.lo, 1e-6), 0, 1),
                 edge=mag / self.edge_cut[tuple(cell)], coh=coh, which=which,
                 spark=center(f["spark"], cell), point=center(f["rgb"], cell), vis=pool(f["vis"], cell), decode=center(f["decode"], cell),
+                style=center(f["style"], cell) if "style" in f else None,   # what the cell is made of (materials.py)
                 rim=pool(f["rim"], cell, "max"), rim_dir=center(f["edge_dir"], cell),
                 claim=center(f["layer"], cell) == k))
         return out
@@ -114,6 +116,17 @@ class Ascii:
             live = (m["vis"] >= 1) & ~m["decode"]                 # transitions always follow the picture
             held = b if st is None else np.where(live & (np.abs(b - st["b"]) <= hold), st["b"], b)
             idx = order[np.abs((held ** L["cover_gamma"] * cov[-1])[..., None] - cov).argmin(-1)]
+            # A style (materials.py) can draw its cells from its own glyph set, same tone mapping.
+            # A lighter set inks less: its strokes are brightened by the ink ratio so tone is kept.
+            ink = np.ones(idx.shape, np.float32)
+            if m["style"] is not None:
+                for name, sty in L.get("styles", {}).items():
+                    if "glyphs" in sty:
+                        o2, c2 = ramp(layer["cell"], layer["font"], sty["glyphs"])
+                        sel = m["style"] == STYLES.index(name)
+                        if sel.any():
+                            idx = np.where(sel, o2[np.abs((held ** L["cover_gamma"] * c2[-1])[..., None] - c2).argmin(-1)], idx)
+                            ink = np.where(sel, cov[-1] / c2[-1], ink)
 
             # A thin edge glyph in a bright cell reads as a hole: keep edges out of the light.
             band = (held > 0.08) & (held < L["edge_max"])
@@ -137,7 +150,7 @@ class Ascii:
                 hue = np.maximum(g + (hue - g) * (1 + bs * b[..., None]), 0)
                 hue = hue / np.maximum(hue.max(-1, keepdims=True), 1e-3)
             # Perceived brightness ~ ink coverage x stroke brightness: strokes stay bright, coverage carries tone.
-            fg = hue * ((L["stroke"] + (1 - L["stroke"]) * b) * L["gain"])[..., None]
+            fg = hue * ((L["stroke"] + (1 - L["stroke"]) * b) * L["gain"] * ink)[..., None]
             fg = np.where(edge[..., None], fg * 1.25, fg) + m["over"]
             dark = idx == order[0]
             idx = np.where(dark, DOT0, idx)

@@ -305,6 +305,10 @@ class Pass(Effect):
             f.rgb[y0:y0 + self.h, xa:xb] = f.rgb[y0:y0 + self.h, xa:xb] * (1 - a[:, sl]) + lit[:, sl] * a[:, sl]
             f.spark[y0:y0 + self.h, xa:xb] *= 1 - a[:, sl, 0]
             f.solid[y0:y0 + self.h, xa:xb] = np.maximum(f.solid[y0:y0 + self.h, xa:xb], a[:, sl, 0])
+            if f.style is not None:
+                from materials import STYLES
+                f.style[y0:y0 + self.h, xa:xb] = np.where(a[:, sl, 0] > 0.5, STYLES.index(self.cfg.get("style", "object")),
+                                                          f.style[y0:y0 + self.h, xa:xb])
             self.windows[d].draw(f, (x0, y0), float(smoothstep(0.1, 0.6, s)), glow=1 + s)
             if self.cfg.get("headlight"):
                 lx = x0 + self.lamp[0] if d > 0 else x0 + self.w - 1 - self.lamp[0]

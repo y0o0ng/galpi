@@ -79,7 +79,8 @@ def main():
     py = sys.executable
     spec = __import__("json").loads(pathlib.Path(a.scene).read_text())
     if spec.get("kind") == "code":
-        if any(not (work / f"{k}.png").exists() for k in spec["images"]) or (spec.get("night") and not (work / "night.png").exists()):
+        if any(not (work / f"{k}.png").exists() for k in spec["images"]) or (spec.get("night") and not (work / "night.png").exists()) \
+                or (spec.get("materials") and not (work / "material.png").exists()):
             subprocess.run([py, str(ROOT / "source.py"), a.scene], check=True)
     elif not spec.get("clip"):
         if not (work / "background.png").exists() or not (work / "hero.png").exists():

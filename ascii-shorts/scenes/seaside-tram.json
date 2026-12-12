@@ -124,5 +124,6 @@
     "gap_px": 8
   },
   "night": true,
-  "saturation": 1.3
+  "saturation": 1.3,
+  "materials": true
 }

@@ -7,7 +7,8 @@ scenes/<name>.json:
    "effects": [{"type": "daycycle"}, {"type": "pass", "image": "tram", "behind": "town", ...}, ...],
    "depth": {"far": 0, "near": 1, "soften": 0.6, "contrast": 0.35, "haze_max": 0.3, "air": 8},   optional
    "separation": {"gap": 0.6, "gap_px": 8},   optional
-   "saturation": 1.25}   optional: colors pushed away from gray, brightness kept
+   "saturation": 1.25,   optional: colors pushed away from gray, brightness kept
+   "materials": true}   optional: a style per pixel for the renderer (materials.py)
 
 Separation, along the outlines the layers give exactly: gap darkens what lies just behind a
 nearer layer's (or sprite's) edge, softly, like the line an illustrator leaves
@@ -60,6 +61,7 @@ class Frame:
         self.add = np.zeros(3, np.float32)           # light their bright parts (snow) catch
         self.solid = scene.cover.copy()              # where a layer or a sprite covers the backdrop
         self.haze = None                             # the sky's color at the horizon, this frame
+        self.style = None                            # what each pixel is made of (materials.py), if known
 
 
 class CodeScene:
@@ -102,6 +104,15 @@ class CodeScene:
         self.catch = {k: np.clip((self.layer_rgb[k] @ LUM - 0.45) / 0.5, 0, 1)[..., None] for k in self.above}
         if self.depth_cfg:
             self.recede(work)
+        self.layer_style = {}
+        if self.spec.get("materials"):
+            from materials import style_map, STYLES
+            mat = style_map(work)
+            sky_sea = (mat == STYLES.index("sky")) | (mat == STYLES.index("sea"))
+            # a layer's own pixels are never sky or sea: the map's rare slips there count as objects
+            for k in self.above:
+                self.layer_style[k] = np.where(sky_sea, STYLES.index("object"), mat).astype(np.uint8)
+            self.backdrop_style = np.where(self.sky_mask[..., 0] > 0.5, STYLES.index("sky"), STYLES.index("sea")).astype(np.uint8)
         self.sep = self.spec.get("separation", {})
         self.gaps = {k: gap_ring(self.layer_alpha[k], self.sep.get("gap_px", 8)) * self.sep["gap"]
                      for k in self.above} if self.sep.get("gap") else {}
@@ -154,6 +165,8 @@ class CodeScene:
 
     def frame(self, t):
         f = Frame(self, t)
+        if self.layer_style:
+            f.style = self.backdrop_style.copy()
         for e in self.effects:
             if e.stage == "backdrop":
                 e.apply(f)
@@ -167,6 +180,8 @@ class CodeScene:
             if k in self.gaps:
                 f.rgb = f.rgb * (1 - self.gaps[k][..., None])
             a = self.layer_alpha[k][..., None]
+            if f.style is not None:
+                f.style = np.where(a[..., 0] > 0.5, self.layer_style[k], f.style)
             lit = self.layer_rgb[k] * f.mul + self.catch[k] * f.add
             if f.haze is not None:
                 lit = lit + (f.haze - lit) * self.haze_w
@@ -184,7 +199,8 @@ class CodeScene:
             layer = np.where(f.solid > 0.5, self.depth_cfg["near"], self.depth_cfg["far"]).astype(np.int8)
         else:
             layer = np.full((PH, PW), self.layers_used[0], np.int8)
-        return dict(rgb=f.rgb.astype(np.float32), spark=f.spark, layer=layer,
+        extra = {"style": f.style} if f.style is not None else {}
+        return dict(**extra, rgb=f.rgb.astype(np.float32), spark=f.spark, layer=layer,
                     vis=np.ones((PH, PW), np.float32), decode=np.zeros((PH, PW), bool),
                     rim=np.zeros((PH, PW, 3), np.float32), edge_dir=np.full((PH, PW), -1, np.int8))
 

@@ -8,7 +8,8 @@ RAMP = " .:;+rcvixtJoX%$BW"
 SPARK = "+*"
 EDGE = "-\\|/"                       # line at 0, 45, 90, 135 degrees (y down)
 DOT = "."                            # what the darkest cells show instead of a blank
-GLYPHS = RAMP + SPARK + EDGE + DOT
+EXTRA = "'\"~=≈≡^,_co%&@#"             # for the style ramps (look.styles): flow, round, block strokes
+GLYPHS = RAMP + SPARK + EDGE + DOT + EXTRA
 SPARK0, EDGE0, DOT0 = len(RAMP), len(RAMP) + len(SPARK), len(RAMP) + len(SPARK) + len(EDGE)
 _atlas, _ramp = {}, {}
 
@@ -29,13 +30,14 @@ def atlas(cell, size):
     return _atlas[key]
 
 
-def ramp(cell, size):
-    """RAMP glyphs as atlas indices sorted by their measured ink coverage at this size."""
-    key = (tuple(cell), size)
+def ramp(cell, size, chars=RAMP):
+    """A glyph set (RAMP by default) as atlas indices sorted by their measured ink coverage at this size."""
+    key = (tuple(cell), size, chars)
     if key not in _ramp:
-        cov = atlas(cell, size)[:len(RAMP)].mean((1, 2))
+        at = np.array([GLYPHS.index(c) for c in chars])
+        cov = atlas(cell, size)[at].mean((1, 2))
         order = np.argsort(cov, kind="stable")
-        _ramp[key] = (order.astype(np.int16), cov[order].astype(np.float32))
+        _ramp[key] = (at[order].astype(np.int16), cov[order].astype(np.float32))
     return _ramp[key]
 
 

@@ -94,10 +94,17 @@ def main():
         if spec.get("night"):
             from lightmap import NIGHT_PROMPT
             night = {"night": {"model": HERO_MODEL, "edit_of": "stack", "prompt": NIGHT_PROMPT}}
+        mats = {}
+        if spec.get("materials"):
+            from lightmap import still
+            from materials import MATERIAL_PROMPT
+            if a.force or jobs or not (work / "material.png").exists():
+                print(edit(BG_MODEL, MATERIAL_PROMPT, still(spec, work), work / "material.png"))
+            mats = {"material": {"model": BG_MODEL, "edit_of": "stack", "prompt": MATERIAL_PROMPT}}
         (work / "source.json").write_text(json.dumps({
             "scene": spec_path.name, "ai_generated": True,
             "generated_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-            **{j[-1]: {"model": j[0], "prompt": j[1]} for j in code_prompts(spec)}, **night}, ensure_ascii=False, indent=2))
+            **{j[-1]: {"model": j[0], "prompt": j[1]} for j in code_prompts(spec)}, **night, **mats}, ensure_ascii=False, indent=2))
         return
     bg_prompt, hero_prompt = prompts(spec)
     jobs = [(BG_MODEL, bg_prompt, "1024x1536", False, work / "background.png"),
