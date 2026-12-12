@@ -11,6 +11,14 @@ import concurrent.futures as cf
 ROOT = pathlib.Path(__file__).resolve().parent
 STYLE = ("Anime background art, cel shading with flat color regions and crisp hard-edged shadow shapes, "
          "clean confident line art, limited palette.")
+# How to paint for the ASCII renderer (tested 2026-12-12 on three subjects, README `생성 화법`): it changes the
+# painting, not the subject. Only on opaque pictures: words about what is behind the subject make the
+# transparent model paint a background.
+TREAT = ("Keep the scene's natural time of day and overall brightness. Light it from one clear direction with a strong "
+         "key light, so every object reads as a solid volume: a distinct lit side and shadow side. Rich, finely painted "
+         "detail and texture throughout. The main subject stands apart from what is behind it by a clear difference in "
+         "brightness, not only in hue; rich saturated colors rather than pastel or washed-out; avoid large flat white or "
+         "near-white areas.")
 BG_MODEL, HERO_MODEL = "gpt-image-2", "gpt-image-2.6-flare"   # only flare does real transparency
 
 
@@ -27,7 +35,7 @@ def api_key():
 def prompts(spec):
     hero = spec["hero"]
     bg = (f"{spec['background']}. Leave the central area open and calm as a stage, with no {hero['subject']} "
-          f"and no animals in it. {STYLE} Lighting: {spec['light']}. Palette: {spec['palette']}. "
+          f"and no animals in it. {STYLE} {TREAT} Lighting: {spec['light']}. Palette: {spec['palette']}. "
           "Vertical composition. No text, no letters, no people, no logos, no real landmarks.")
     fg = (f"{hero['subject']}, {hero['view']}. Isolated subject with nothing around it: no environment, "
           f"no water, no plants, no ground, no cast shadow. {STYLE} Lighting: {spec['light']}. No text.")
@@ -40,7 +48,8 @@ def code_prompts(spec):
     jobs = []
     for name, im in spec["images"].items():
         t = im.get("transparent", False)
-        prompt = f"{im['prompt']} {STYLE} Lighting: {spec['light']}. No text, no letters, no logos."
+        treat = "" if t else f"{TREAT} "
+        prompt = f"{im['prompt']} {STYLE} {treat}Lighting: {spec['light']}. No text, no letters, no logos."
         jobs.append((HERO_MODEL if t else BG_MODEL, prompt, im.get("size", "1024x1536"), t, name))
     return jobs
 
