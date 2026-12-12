@@ -1,34 +1,44 @@
-"""③ by Blender: a procedural lotus that blooms and turns in a dark room, lit by one shaft of light.
+"""③ by Blender: a procedural lotus that blooms and turns in a dark room, lit by its own heart.
 
 blender -b -P blender/lotus.py -- --out <dir or png> [--frame N] [--samples S] [--size WxH]
 --frame renders one still; without it, every frame of the 30 s clip goes to <dir>/####.png.
 
 Petals are cupped meshes on hinges: each petal's hinge angle is the bloom, so no petal can appear
-or vanish. Outer rings open first. The whole flower turns on its stem after the bloom.
+or vanish. Outer rings open first. The whole flower turns on its stem from the start of the bloom.
 """
 import argparse, math, sys
 import bpy, bmesh
 
 FPS, SECONDS = 24, 30
-BUD_END, BLOOM_END = 1.5, 9.0          # seconds: the bud holds, then opens until BLOOM_END
-SPIN_DEG_PER_S = 9.0                   # turning speed after (and a little during) the bloom
-# the flower's own light: a lantern in the heart (pod, stamens, a small point light that shines
-# through the inner petals) and a faint glow on the petal edges. Off in the bud, it rises with the
-# bloom and then breathes slowly.
-HEART_W, POD_EMIT, STAMEN_EMIT, EDGE_EMIT = 2.2, 6.0, 9.0, 0.0
-GLOW_BUD = 0.15                        # the bud already holds a faint lantern
+BUD_END, BLOOM_END = 4.0, 16.0         # seconds: the bud holds, then opens slowly until BLOOM_END
+SPIN_DEG_PER_S = 9.0                   # turning speed from the start of the bloom
+# The flower's own light: a lantern in the heart (pod, stamens and a small point light that shines
+# through the petals). Its story over 30 s: dark, an ember in the bud, growing with the bloom to its
+# peak when the flower is open, spreading outward ring by ring, then settling into an afterglow
+# that breathes while the flower turns.
+HEART_W, POD_EMIT, STAMEN_EMIT = 2.2, 6.0, 9.0
+GLOW_BUD, PEAK, AFTER = 0.15, 1.6, 1.0  # light level in the bud, at the peak, in the afterglow
+SPREAD = 2.0                           # s between rings as the light spreads outward
+SETTLE_T, SETTLE_S = 22.0, 3.0         # the afterglow starts settling here, over this long
+BREATH_S, BREATH = 6.0, 0.12
 UNDER_W = 4.0                          # soft bounce light from below
-# the light's story: dark, an ember in the bud, a flare as the petals part, then it settles and
-# breathes. The heart's color follows: deep red ember, gold at the flare, warm orange after.
-FLARE_T, FLARE_W, FLARE = 6.5, 0.8, 0.7
-EMBER, GOLD, WARM = (1.0, 0.32, 0.18), (1.0, 0.85, 0.5), (1.0, 0.66, 0.36)
-BREATH_S, BREATH = 6.0, 0.15
+# heart color: deep red ember, warm white at the peak, warm orange in the afterglow
+EMBER, WHITE, WARM = (1.0, 0.32, 0.18), (1.0, 0.88, 0.70), (1.0, 0.62, 0.32)
+# petal colors by ring, outside in (base, middle, tip): deep red outside, orange, warm white inside;
+# each ring's base also holds light (warm emission fading toward the tip, "seep")
+RING_COLORS = [
+    ((0.30, 0.01, 0.05), (0.52, 0.03, 0.09), (0.42, 0.02, 0.11)),
+    ((0.78, 0.20, 0.07), (0.80, 0.18, 0.22), (0.72, 0.13, 0.28)),
+    ((1.00, 0.72, 0.48), (0.98, 0.55, 0.52), (0.92, 0.44, 0.52)),
+]
+SEEP_COLORS = [(1.0, 0.40, 0.18), (1.0, 0.55, 0.25), (1.0, 0.85, 0.62)]
+SEEP_EMIT = [0.5, 0.9, 1.4]
 
 # rings from outside in: count, length, width, cup, base radius, height, closed angle, open angle, delay (s)
 RINGS = [
     (10, 0.25, 0.075, 0.030, 0.046, 0.000, -11, 80, 0.0),
-    (8, 0.23, 0.070, 0.032, 0.040, 0.008, -10, 58, 1.2),
-    (6, 0.20, 0.062, 0.034, 0.034, 0.016, -9, 34, 2.4),
+    (8, 0.23, 0.070, 0.032, 0.040, 0.008, -10, 58, 2.0),
+    (6, 0.20, 0.062, 0.034, 0.034, 0.016, -9, 34, 4.0),
 ]
 
 
@@ -72,45 +82,52 @@ def petal_mesh(name, L, W, cup):
     return me
 
 
-def petal_material():
-    m = bpy.data.materials.new("petal")
+def petal_material(r):
+    """Ring r's petal: its own color gradient along the petal, light passing through the thin petal,
+    and warm light held at the base fading toward the tip. The value node "seep" (0..1 over time)
+    raises both the light passing through and the light held at the base."""
+    m = bpy.data.materials.new(f"petal{r}")
     nt = m.node_tree
     bsdf = nt.nodes["Principled BSDF"]
     tc = nt.nodes.new("ShaderNodeTexCoord")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     nt.links.new(tc.outputs["UV"], sep.inputs[0])
-    nt.links.new(sep.outputs["X"], ramp.inputs["Fac"])
+    nt.links.new(sep.outputs["X"], ramp.inputs["Fac"])        # X: from the base (0) to the tip (1)
+    base, mid, tip = RING_COLORS[r]
     cr = ramp.color_ramp
-    cr.elements[0].position, cr.elements[0].color = 0.0, (0.40, 0.01, 0.15, 1)     # deep magenta base
-    cr.elements[1].position, cr.elements[1].color = 0.55, (0.82, 0.20, 0.42, 1)    # pink
-    e = cr.elements.new(0.85); e.color = (0.95, 0.62, 0.74, 1)                      # pearl pink
-    e = cr.elements.new(1.0); e.color = (0.88, 0.16, 0.42, 1)                        # pink tip
+    cr.elements[0].position, cr.elements[0].color = 0.0, (*base, 1)
+    cr.elements[1].position, cr.elements[1].color = 0.55, (*mid, 1)
+    e = cr.elements.new(1.0); e.color = (*tip, 1)
     nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
     bsdf.inputs["Subsurface Weight"].default_value = 0.35
     bsdf.inputs["Roughness"].default_value = 0.45
     bsdf.inputs["Sheen Weight"].default_value = 0.3
-    # light passing through the thin petal: mix in a translucent shader
+    seep = nt.nodes.new("ShaderNodeValue"); seep.name = "seep"
+    # light passing through: the translucent share grows from 0.3 to 0.6 with the seep
     tr = nt.nodes.new("ShaderNodeBsdfTranslucent")
     nt.links.new(ramp.outputs["Color"], tr.inputs["Color"])
+    fac = nt.nodes.new("ShaderNodeMath"); fac.operation = "MULTIPLY_ADD"
+    fac.inputs[1].default_value, fac.inputs[2].default_value = 0.3, 0.3
+    nt.links.new(seep.outputs[0], fac.inputs[0])
     mix = nt.nodes.new("ShaderNodeMixShader")
-    mix.inputs["Fac"].default_value = 0.35
-    out = nt.nodes["Material Output"]
+    nt.links.new(fac.outputs[0], mix.inputs["Fac"])
     nt.links.new(bsdf.outputs[0], mix.inputs[1])
     nt.links.new(tr.outputs[0], mix.inputs[2])
-    # the edges turned away from the camera glow faintly; "edge_glow" carries the strength over time
-    lw = nt.nodes.new("ShaderNodeLayerWeight"); lw.inputs["Blend"].default_value = 0.35
-    er = nt.nodes.new("ShaderNodeMapRange")
-    er.inputs["From Min"].default_value, er.inputs["From Max"].default_value = 0.55, 1.0
-    nt.links.new(lw.outputs["Facing"], er.inputs["Value"])
-    k = nt.nodes.new("ShaderNodeValue"); k.name = "edge_glow"
+    # light held at the base: (1 - x)^2 x seep x strength
+    inv = nt.nodes.new("ShaderNodeMath"); inv.operation = "SUBTRACT"; inv.inputs[0].default_value = 1.0
+    nt.links.new(sep.outputs["X"], inv.inputs[1])
+    sq = nt.nodes.new("ShaderNodeMath"); sq.operation = "POWER"; sq.inputs[1].default_value = 2.0
+    nt.links.new(inv.outputs[0], sq.inputs[0])
     mul = nt.nodes.new("ShaderNodeMath"); mul.operation = "MULTIPLY"
-    nt.links.new(er.outputs["Result"], mul.inputs[0]); nt.links.new(k.outputs[0], mul.inputs[1])
-    em = nt.nodes.new("ShaderNodeEmission"); em.inputs["Color"].default_value = (1.0, 0.5, 0.68, 1)
-    nt.links.new(mul.outputs[0], em.inputs["Strength"])
+    nt.links.new(sq.outputs[0], mul.inputs[0]); nt.links.new(seep.outputs[0], mul.inputs[1])
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = (*SEEP_COLORS[r], 1)
+    k = nt.nodes.new("ShaderNodeMath"); k.operation = "MULTIPLY"; k.inputs[1].default_value = SEEP_EMIT[r]
+    nt.links.new(mul.outputs[0], k.inputs[0]); nt.links.new(k.outputs[0], em.inputs["Strength"])
     add = nt.nodes.new("ShaderNodeAddShader")
     nt.links.new(mix.outputs[0], add.inputs[0]); nt.links.new(em.outputs[0], add.inputs[1])
-    nt.links.new(add.outputs[0], out.inputs["Surface"])
+    nt.links.new(add.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
     return m
 
 
@@ -126,26 +143,36 @@ def flat_material(name, color, rough=0.5, emit=0.0):
 
 
 def glow(t):
-    """Dark at the start, an ember in the bud, rising with the bloom to a flare, settling to 1
-    and breathing around it."""
-    rise = GLOW_BUD * ease(t / 1.0) + (1 - GLOW_BUD) * ease((t - BUD_END) / (FLARE_T - BUD_END))
-    return (rise + flare(t) * FLARE) * (1 + BREATH * math.sin(2 * math.pi * max(t - BLOOM_END, 0) / BREATH_S))
+    """The heart's light level: an ember in the bud, growing with the bloom to PEAK, held while the
+    light spreads, then settling to AFTER and breathing."""
+    g = GLOW_BUD * ease(t / 1.0) + (PEAK - GLOW_BUD) * ease((t - BUD_END) / (BLOOM_END - BUD_END))
+    return (g - (PEAK - AFTER) * settle(t)) * breath(t)
 
 
-def flare(t):
-    return math.exp(-0.5 * ((t - FLARE_T) / FLARE_W) ** 2)
+def settle(t):
+    return ease((t - SETTLE_T) / SETTLE_S)
+
+
+def breath(t):
+    return 1 + BREATH * math.sin(2 * math.pi * max(t - SETTLE_T, 0) / BREATH_S)
+
+
+def seep(t, r):
+    """How much light ring r holds: it grows with the bloom and reaches the inner ring first, the
+    outer ring SPREAD seconds per ring later, then settles with the afterglow."""
+    grow = ease((t - BUD_END) / (BLOOM_END + SPREAD * (len(RINGS) - 1 - r) - BUD_END))
+    return grow * (1 - (1 - AFTER / PEAK) * settle(t)) * breath(t)
 
 
 def heart_color(t):
-    a = ease((t - BUD_END) / (FLARE_T - BUD_END))
-    base = [e + (w - e) * a for e, w in zip(EMBER, WARM)]
-    f = flare(t)
-    return [b + (g - b) * f for b, g in zip(base, GOLD)]
+    a = ease((t - BUD_END) / (BLOOM_END - BUD_END))
+    c = [e + (w - e) * a for e, w in zip(EMBER, WHITE)]
+    return [x + (w - x) * settle(t) for x, w in zip(c, WARM)]
 
 
-def keyframe_glow(socket, peak):
+def keyframe_glow(socket, peak, curve=glow):
     for t in [x * 0.25 for x in range(int(SECONDS / 0.25) + 1)]:
-        socket.default_value = peak * glow(t)
+        socket.default_value = peak * curve(t)
         socket.keyframe_insert("default_value", frame=1 + t * FPS)
 
 
@@ -163,10 +190,11 @@ def build():
     root = bpy.data.objects.new("flower", None)
     sc.collection.objects.link(root)
     root.location = (0, 0, 0.0)
-    pm = petal_material()
     for r, (n, L, W, cup, r0, h0, closed, opened, delay) in enumerate(RINGS):
         me = petal_mesh(f"petal{r}", L, W, cup)
+        pm = petal_material(r)
         me.materials.append(pm)
+        keyframe_glow(pm.node_tree.nodes["seep"].outputs[0], 1.0, lambda t, r=r: seep(t, r))
         for k in range(n):
             yaw = bpy.data.objects.new(f"yaw{r}_{k}", None)
             yaw.parent = root
@@ -182,9 +210,9 @@ def build():
                 sc.collection.objects.link(o)
             # the bloom: tilt outward (negative X rotation) from closed to open, outer rings first,
             # each petal a little apart from its neighbours
-            jitter = (k * 0.37) % 1 * 0.6
+            jitter = (k * 0.37) % 1 * 1.0
             t0 = BUD_END + delay + jitter
-            t1 = BLOOM_END - (len(RINGS) - 1 - r) * 0.4
+            t1 = BLOOM_END - (len(RINGS) - 1 - r) * 0.6
             for t in [x * 0.25 for x in range(int(SECONDS / 0.25) + 1)]:
                 a = closed + (opened - closed) * ease((t - t0) / max(t1 - t0, 0.1))
                 hinge.rotation_euler = (-math.radians(a), 0, 0)
@@ -205,7 +233,6 @@ def build():
         s.data.materials.append(flat_material("seed", (0.35, 0.45, 0.08), 0.5))
     stamen = flat_material("stamen", (1.0, 0.7, 0.15), 0.4, emit=STAMEN_EMIT)
     keyframe_glow(stamen.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"], STAMEN_EMIT)
-    keyframe_glow(pm.node_tree.nodes["edge_glow"].outputs[0], EDGE_EMIT)
     heart = bpy.data.lights.new("heart", "POINT")
     heart.color, heart.shadow_soft_size = (1.0, 0.72, 0.4), 0.01
     heart_ob = bpy.data.objects.new("heart", heart)
