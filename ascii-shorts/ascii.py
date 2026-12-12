@@ -148,8 +148,9 @@ class Ascii:
                 spark=center(f["spark"], cell), point=center(f["rgb"], cell), vis=pool(f["vis"], cell), decode=center(f["decode"], cell),
                 style=center(f["style"], cell) if "style" in f else None,   # what the cell is made of (materials.py)
                 rim=pool(f["rim"], cell, "max"), rim_dir=center(f["edge_dir"], cell),
-                patch=patches(f["rgb"], cell) if self.L.get("shape") else None,
-                form=form_patches(f, cell) if self.L.get("shape") else None,
+                # float16: a 30 s render keeps every frame's measurement, and these are most of it
+                patch=patches(f["rgb"], cell).astype(np.float16) if self.L.get("shape") else None,
+                form=form_patches(f, cell).astype(np.float16) if self.L.get("shape") else None,
                 claim=center(f["layer"], cell) == k))
         return out
 
@@ -182,7 +183,7 @@ class Ascii:
                             pick = ink_pick(target, c2, noise)
                             if sty.get("shape") and m["patch"] is not None:
                                 sh = sty["shape"] if isinstance(sty["shape"], dict) else {}
-                                src = m["form"] if sh.get("signal") == "form" else m["patch"]
+                                src = (m["form"] if sh.get("signal") == "form" else m["patch"]).astype(np.float32)
                                 pick = self.shape_pick(layer, o2, c2, target, src, pick, sel, st, name, sh)
                             idx = np.where(sel, o2[pick], idx)
                             ink = np.where(sel, cov[-1] / c2[-1], ink)

@@ -8,7 +8,7 @@ process; the costly parts before and after it run in two worker pools.
 import os
 for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(v, "1")        # one thread per worker: the pools already fill the cores
-import argparse, multiprocessing as mp, pathlib, subprocess, sys
+import argparse, multiprocessing as mp, pathlib, pickle, subprocess, sys, tempfile
 import numpy as np
 from PIL import Image
 
@@ -107,20 +107,31 @@ def main():
     ff = __import__("encode").writer(out, W, H, preset["fps"])
     n = max(mp.cpu_count() - 2, 2)
     ctx = mp.get_context("fork")
-    with ctx.Pool(n // 2, init_measure, (a.scene, a.preset)) as pa, \
-         ctx.Pool(n - n // 2, init_finish, (a.preset, frames)) as pb:
-        # Glyph choice remembers earlier frames. One warm-up pass over the whole loop (on cached
-        # measurements, it is cheap) leaves the memory where the last frame does, so frame 0
-        # continues from frame N-1 and the loop seam holds the same glyphs.
-        measured = list(pa.imap(measure, range(frames), chunksize=2))
-        print("measured", flush=True)
-        for m in measured:
-            R.choose(m)
-        chosen = ((i, R.choose(m)) for i, m in enumerate(measured))
+    # Measurements go to a temporary file on disk, not a list: a 30 s render's measurements are
+    # many GB. The measuring workers each hold the whole scene, so they close before finishing starts.
+    store = tempfile.TemporaryFile(dir=out.parent)
+    with ctx.Pool(n // 2, init_measure, (a.scene, a.preset)) as pa:
+        for m in pa.imap(measure, range(frames), chunksize=2):
+            pickle.dump(m, store, protocol=pickle.HIGHEST_PROTOCOL)
+    print("measured", flush=True)
+
+    def measured():
+        store.seek(0)
+        for _ in range(frames):
+            yield pickle.load(store)
+
+    # Glyph choice remembers earlier frames. One warm-up pass over the whole loop (on cached
+    # measurements, it is cheap) leaves the memory where the last frame does, so frame 0
+    # continues from frame N-1 and the loop seam holds the same glyphs.
+    for m in measured():
+        R.choose(m)
+    chosen = ((i, R.choose(m)) for i, m in enumerate(measured()))
+    with ctx.Pool(n - n // 2, init_finish, (a.preset, frames)) as pb:
         for k, img in enumerate(pb.imap(finish_frame, chosen, chunksize=2)):
             ff.stdin.write(img)
             if k % 150 == 0:
                 print(f"frame {k}/{frames}", flush=True)
+    store.close()
     ff.stdin.close(); ff.wait()
     print(out)
 
