@@ -74,8 +74,11 @@ def form_patches(f, cell):
     outline). Mean removed: (rows, cols, ch, cw)."""
     from analyze import blur as box
     cw, ch = cell
-    t = tone_of(np.clip(f["rgb"], 0, 1))
-    t = np.where(f["spark"] > 0.3, box(box(t, 4), 4), t)
+    if "form" in f:
+        t = tone_of(np.clip(f["form"], 0, 1))            # the scene drawn without its added light
+    else:
+        t = tone_of(np.clip(f["rgb"], 0, 1))
+        t = np.where(f["spark"] > 0.3, box(box(t, 4), 4), t)
     t = box(box(t, 1), 1)
     h, w = t.shape
     rows, cols = -(-h // ch), -(-w // cw)

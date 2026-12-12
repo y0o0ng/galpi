@@ -303,6 +303,7 @@ class Pass(Effect):
                 ya, yb, gxa, gxb = max(gy0, 0), min(gy0 + g.shape[0], PH), max(gx0, 0), min(gx0 + g.shape[1], PW)
                 f.rgb[ya:yb, gxa:gxb] *= 1 - g[ya - gy0:yb - gy0, gxa - gx0:gxb - gx0, None]
             f.rgb[y0:y0 + self.h, xa:xb] = f.rgb[y0:y0 + self.h, xa:xb] * (1 - a[:, sl]) + lit[:, sl] * a[:, sl]
+            f.form[y0:y0 + self.h, xa:xb] = f.form[y0:y0 + self.h, xa:xb] * (1 - a[:, sl]) + img[:, sl] * a[:, sl]
             f.spark[y0:y0 + self.h, xa:xb] *= 1 - a[:, sl, 0]
             f.solid[y0:y0 + self.h, xa:xb] = np.maximum(f.solid[y0:y0 + self.h, xa:xb], a[:, sl, 0])
             if f.style is not None:

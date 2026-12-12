@@ -143,6 +143,7 @@ class Engine:
         psy = up(sy) + self.oy / zk
         psx = up(sx) + self.ox / zk
         rgb = bilinear(self.plate, psy - 0.5, psx - 0.5)
+        form = rgb.copy()                    # the picture without added light: what shapes the glyphs
         if S.atmo:
             rgb = desaturate(rgb, up(desat)[..., None])
         rgb = rgb * up(mul) + up(add)
@@ -173,6 +174,7 @@ class Engine:
             hneon = S.hero_neon[qyi, qxi]
             hrgb = hrgb + hneon * (hspark * 1.6 * ex)[..., None]
             rgb[win] = under * (1 - a)[..., None] + hrgb * a[..., None]
+            form[win] = form[win] * (1 - a)[..., None] + bilinear(self.hero_rgb, qy, qx) * a[..., None]
             body = inb & (a > 0.5)
             spark[win] = np.where(body, hspark, spark[win])
             layer[win][body] = S.hero_layer
@@ -191,7 +193,7 @@ class Engine:
             rim[win] = np.where(outline[..., None], hneon * (ex * (1.0 + 0.6 * hon) * (1 - hvis))[..., None], 0)
             edge_dir[win] = np.where(outline, S.hero_edge_dir[qyi, qxi], -1)
         extra = {"style": style} if style is not None else {}
-        return dict(**extra, rgb=rgb.astype(np.float32), spark=spark.astype(np.float32), layer=layer,
+        return dict(**extra, rgb=rgb.astype(np.float32), form=form.astype(np.float32), spark=spark.astype(np.float32), layer=layer,
                     vis=vis.astype(np.float32), decode=decode, rim=rim.astype(np.float32), edge_dir=edge_dir)
 
     def hero_box(self, z, drift, pose):

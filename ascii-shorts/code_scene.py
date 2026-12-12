@@ -53,6 +53,7 @@ class Frame:
         self.x, self.y = scene.px, scene.py
         self.sky = scene.sky_mask
         self.rgb = scene.backdrop.copy()
+        self.form = scene.backdrop.copy()            # the same picture without added light: what shapes the glyphs
         self.spark = np.zeros((PH, PW), np.float32)
         self.glint = np.zeros((PH, PW), np.float32)
         self.dusk = 0.0
@@ -186,6 +187,7 @@ class CodeScene:
             if f.haze is not None:
                 lit = lit + (f.haze - lit) * self.haze_w
             f.rgb = f.rgb * (1 - a) + lit * a
+            f.form = f.form * (1 - a) + self.layer_rgb[k] * a
             f.spark = f.spark * (1 - a[..., 0])
         for e in self.effects:
             if e.stage == "over":
@@ -200,7 +202,7 @@ class CodeScene:
         else:
             layer = np.full((PH, PW), self.layers_used[0], np.int8)
         extra = {"style": f.style} if f.style is not None else {}
-        return dict(**extra, rgb=f.rgb.astype(np.float32), spark=f.spark, layer=layer,
+        return dict(**extra, rgb=f.rgb.astype(np.float32), form=f.form.astype(np.float32), spark=f.spark, layer=layer,
                     vis=np.ones((PH, PW), np.float32), decode=np.zeros((PH, PW), bool),
                     rim=np.zeros((PH, PW, 3), np.float32), edge_dir=np.full((PH, PW), -1, np.int8))
 
