@@ -122,9 +122,11 @@ def main():
 
     # Glyph choice remembers earlier frames. One warm-up pass over the whole loop (on cached
     # measurements, it is cheap) leaves the memory where the last frame does, so frame 0
-    # continues from frame N-1 and the loop seam holds the same glyphs.
-    for m in measured():
-        R.choose(m)
+    # continues from frame N-1 and the loop seam holds the same glyphs. A clip that plays
+    # straight has no seam: warming up would carry its last frame into its first.
+    if getattr(E, "period", 0) is not None:
+        for m in measured():
+            R.choose(m)
     chosen = ((i, R.choose(m)) for i, m in enumerate(measured()))
     with ctx.Pool(n - n // 2, init_finish, (a.preset, frames)) as pb:
         for k, img in enumerate(pb.imap(finish_frame, chosen, chunksize=2)):
