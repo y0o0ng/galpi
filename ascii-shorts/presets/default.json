@@ -115,7 +115,8 @@
         "glyphs": " .'\":;+co%&@"
       },
       "sea": {
-        "glyphs": " .-~=≈≡"
+        "glyphs": " .,'`-_‾~…=≈≃≋≡",
+        "shape": true
       },
       "foliage": {
         "glyphs": " .,:;co%&@"
@@ -126,6 +127,12 @@
       "ground": {
         "glyphs": " ._-=+x%"
       }
+    },
+    "shape": {
+      "weight": 3,
+      "sigma": 0.25,
+      "contrast": 0.015,
+      "keep": 0.6
     }
   },
   "glow": {

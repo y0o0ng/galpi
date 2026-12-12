@@ -8,7 +8,7 @@ RAMP = " .:;+rcvixtJoX%$BW"
 SPARK = "+*"
 EDGE = "-\\|/"                       # line at 0, 45, 90, 135 degrees (y down)
 DOT = "."                            # what the darkest cells show instead of a blank
-EXTRA = "'\"~=≈≡^,_co%&@#"             # for the style ramps (look.styles): flow, round, block strokes
+EXTRA = "'\"~=≈≡^,_co%&@#…≃≋‾`"             # for the style ramps (look.styles): flow, round, block strokes
 GLYPHS = RAMP + SPARK + EDGE + DOT + EXTRA
 SPARK0, EDGE0, DOT0 = len(RAMP), len(RAMP) + len(SPARK), len(RAMP) + len(SPARK) + len(EDGE)
 _atlas, _ramp = {}, {}

@@ -58,6 +58,16 @@ def edge_tensor(rgb, cell):
     return np.sqrt(e), coh, (np.round(line / 45).astype(np.int8) % 4)   # 0 -  1 \  2 |  3 /
 
 
+def patches(rgb, cell):
+    """Each cell's tone pattern at full resolution, mean removed: (rows, cols, ch, cw)."""
+    cw, ch = cell
+    t = tone_of(np.clip(rgb, 0, 1))
+    h, w = t.shape
+    rows, cols = -(-h // ch), -(-w // cw)
+    t = np.pad(t, [(0, rows * ch - h), (0, cols * cw - w)], mode="edge").reshape(rows, ch, cols, cw).transpose(0, 2, 1, 3)
+    return (t - t.mean((2, 3), keepdims=True)).astype(np.float32)
+
+
 def blur_cells(a, sigma):
     """Gaussian blur over the cell grid (separable, edges held)."""
     r = int(3 * sigma)
@@ -99,6 +109,7 @@ class Ascii:
                 spark=center(f["spark"], cell), point=center(f["rgb"], cell), vis=pool(f["vis"], cell), decode=center(f["decode"], cell),
                 style=center(f["style"], cell) if "style" in f else None,   # what the cell is made of (materials.py)
                 rim=pool(f["rim"], cell, "max"), rim_dir=center(f["edge_dir"], cell),
+                patch=patches(f["rgb"], cell) if self.L.get("shape") else None,
                 claim=center(f["layer"], cell) == k))
         return out
 
@@ -113,6 +124,7 @@ class Ascii:
             order, cov = ramp(layer["cell"], layer["font"])
             b = m["b"]
             st = self.state.get(m["k"])
+            self._shape_state = {}
             live = (m["vis"] >= 1) & ~m["decode"]                 # transitions always follow the picture
             held = b if st is None else np.where(live & (np.abs(b - st["b"]) <= hold), st["b"], b)
             idx = order[np.abs((held ** L["cover_gamma"] * cov[-1])[..., None] - cov).argmin(-1)]
@@ -125,7 +137,11 @@ class Ascii:
                         o2, c2 = ramp(layer["cell"], layer["font"], sty["glyphs"])
                         sel = m["style"] == STYLES.index(name)
                         if sel.any():
-                            idx = np.where(sel, o2[np.abs((held ** L["cover_gamma"] * c2[-1])[..., None] - c2).argmin(-1)], idx)
+                            target = held ** L["cover_gamma"] * c2[-1]
+                            pick = np.abs(target[..., None] - c2).argmin(-1)
+                            if sty.get("shape") and m["patch"] is not None:
+                                pick = self.shape_pick(layer, o2, c2, target, m["patch"], pick, sel, st, name)
+                            idx = np.where(sel, o2[pick], idx)
                             ink = np.where(sel, cov[-1] / c2[-1], ink)
 
             # A thin edge glyph in a bright cell reads as a hole: keep edges out of the light.
@@ -137,7 +153,7 @@ class Ascii:
                 keep = st["edge"] & live & (m["edge"] > 1 - eh) & (m["coh"] > L["edge_coherence"] * (1 - eh)) & band
                 edge = keep | strict
                 which = np.where(keep, st["which"], m["which"])
-            self.state[m["k"]] = dict(b=held, edge=edge, which=which)
+            self.state[m["k"]] = dict(b=held, edge=edge, which=which, **self._shape_state)
             idx = np.where(edge, EDGE0 + which, idx)
 
             base = m["base"]
@@ -189,6 +205,31 @@ class Ascii:
             fg = np.where(out[..., None], np.maximum(fg, rim), fg)
             parts.append((layer, idx.astype(np.int16), fg.astype(np.float32), bg.astype(np.float32), m["claim"]))
         return parts
+
+    def shape_pick(self, layer, o2, c2, target, patch, pick, sel, st, name):
+        """Among glyphs close in ink to the cell's tone, the one whose mask looks most like the
+        cell's own pixel pattern (structure-based ASCII art). Flat cells keep the ink match; a
+        cell keeps its last glyph while that glyph scores within look.shape.keep of the best."""
+        S = self.L["shape"]
+        from raster import atlas
+        g = atlas(layer["cell"], layer["font"])[o2]                     # (n, ch, cw)
+        gz = g - g.mean((1, 2), keepdims=True)
+        gn = np.sqrt((gz ** 2).sum((1, 2)))
+        pn = np.sqrt((patch ** 2).sum((2, 3)))
+        corr = np.einsum("rcyx,nyx->rcn", patch, gz) / (pn[..., None] * np.maximum(gn, 1e-6) + 1e-6)
+        # how much pattern the cell really has: none on flat water, full on a crisp ripple
+        cw_ = np.clip(pn / (S["contrast"] * np.sqrt(patch.shape[2] * patch.shape[3])), 0, 1)
+        tone = ((c2 - target[..., None]) / (S["sigma"] * c2[-1])) ** 2
+        score = S["weight"] * cw_[..., None] * corr - tone
+        best = score.argmax(-1)
+        key = "shape_" + name
+        prev = None if st is None else st.get(key)
+        if prev is not None:
+            ps = np.take_along_axis(score, prev[..., None], -1)[..., 0]
+            bs = np.take_along_axis(score, best[..., None], -1)[..., 0]
+            best = np.where(ps >= bs - S["keep"], prev, best)
+        self._shape_state[key] = best
+        return best
 
     def render(self, f, layers_used):
         return compose(self.choose(self.measure(f, layers_used)), f["rgb"].shape[1::-1])
