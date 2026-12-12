@@ -17,6 +17,7 @@ Smooth fields (timings, twinkles, light cores, shadow) are computed per 4x6 px b
 repeated; the plate and the hero are sampled per pixel.
 """
 import numpy as np
+from materials import STYLES
 from PIL import Image
 from analyze import PW, PH, CW as LW, CH as LH, COLS as LC, ROWS as LR, cover
 from scene import ROOT
@@ -176,7 +177,7 @@ class Engine:
             spark[win] = np.where(body, hspark, spark[win])
             layer[win][body] = S.hero_layer
             if style is not None:
-                style[win][body] = 0         # the hero keeps the look's own glyphs
+                style[win][body] = STYLES.index("hero")   # look.styles.hero, if any; else the look's own glyphs
 
             # The fill grows from the hero's center and shrinks back; the outline holds the shape
             # while the body is empty and gives way to it once filled.

@@ -131,6 +131,14 @@
       },
       "ground": {
         "glyphs": " ._-=+x%"
+      },
+      "hero": {
+        "glyphs": " .:;+rcvixtJoX%$BW",
+        "shape": {
+          "signal": "form",
+          "contrast": 0.02,
+          "form_min": 0.5
+        }
       }
     },
     "shape": {

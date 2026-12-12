@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 from analyze import PW, PH, cover
 
-STYLES = ["none", "sky", "sea", "object", "foliage", "wall", "building", "ground"]
+STYLES = ["none", "sky", "sea", "object", "foliage", "wall", "building", "ground", "hero"]
 PALETTE = {"sky": (0, 0, 0), "sea": (0, 1, 1), "foliage": (0, 1, 0), "building": (0, 0, 1),
            "wall": (1, 0, 0), "ground": (1, 1, 0), "object": (1, 0, 1)}
 MATERIAL_PROMPT = (
