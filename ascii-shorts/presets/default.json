@@ -119,7 +119,12 @@
         "shape": true
       },
       "foliage": {
-        "glyphs": " .,:;co%&@"
+        "glyphs": " .,:;'°‿⌒ᴗcɔ()∩∪o%O&@",
+        "shape": {
+          "signal": "form",
+          "contrast": 0.02,
+          "form_min": 0.5
+        }
       },
       "wall": {
         "glyphs": " .:;+x#"
@@ -133,7 +138,8 @@
       "sigma": 0.25,
       "contrast": 0.015,
       "keep": 0.6
-    }
+    },
+    "dither": true
   },
   "glow": {
     "strength": 0.6,

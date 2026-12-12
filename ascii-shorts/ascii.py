@@ -68,6 +68,42 @@ def patches(rgb, cell):
     return (t - t.mean((2, 3), keepdims=True)).astype(np.float32)
 
 
+def form_patches(f, cell):
+    """The cell's form, not its texture or added light: glints filled in from around them, the
+    tone softened past fine texture, plus which pixels belong to the cell's own material (its
+    outline). Mean removed: (rows, cols, ch, cw)."""
+    from analyze import blur as box
+    cw, ch = cell
+    t = tone_of(np.clip(f["rgb"], 0, 1))
+    t = np.where(f["spark"] > 0.3, box(box(t, 4), 4), t)
+    t = box(box(t, 1), 1)
+    h, w = t.shape
+    rows, cols = -(-h // ch), -(-w // cw)
+    cells = lambda a: np.pad(a, [(0, rows * ch - h), (0, cols * cw - w)], mode="edge").reshape(rows, ch, cols, cw).transpose(0, 2, 1, 3)
+    p = cells(t)
+    if "style" in f:
+        s = cells(f["style"])
+        p = p + 0.5 * (s == center(f["style"], cell)[:rows, :cols, None, None])
+    return (p - p.mean((2, 3), keepdims=True)).astype(np.float32)
+
+
+def dither_noise(shape):
+    """A fixed, evenly spread threshold per cell (interleaved gradient noise): no clumps, no flicker."""
+    y, x = np.mgrid[0:shape[0], 0:shape[1]].astype(np.float64)
+    return np.mod(52.9829189 * np.mod(0.06711056 * x + 0.00583715 * y, 1), 1).astype(np.float32)
+
+
+def ink_pick(target, c, noise):
+    """Index into the ink-sorted glyph set c: the nearest glyph, or with noise, a mix of the two
+    glyphs around the target in proportion to where it lies between them."""
+    if noise is None:
+        return np.abs(target[..., None] - c).argmin(-1)
+    lo = np.clip(np.searchsorted(c, target, side="right") - 1, 0, len(c) - 1)
+    hi = np.minimum(lo + 1, len(c) - 1)
+    frac = np.where(hi > lo, (target - c[lo]) / np.maximum(c[hi] - c[lo], 1e-6), 0)
+    return np.where(frac > noise, hi, lo)
+
+
 def blur_cells(a, sigma):
     """Gaussian blur over the cell grid (separable, edges held)."""
     r = int(3 * sigma)
@@ -110,6 +146,7 @@ class Ascii:
                 style=center(f["style"], cell) if "style" in f else None,   # what the cell is made of (materials.py)
                 rim=pool(f["rim"], cell, "max"), rim_dir=center(f["edge_dir"], cell),
                 patch=patches(f["rgb"], cell) if self.L.get("shape") else None,
+                form=form_patches(f, cell) if self.L.get("shape") else None,
                 claim=center(f["layer"], cell) == k))
         return out
 
@@ -127,7 +164,8 @@ class Ascii:
             self._shape_state = {}
             live = (m["vis"] >= 1) & ~m["decode"]                 # transitions always follow the picture
             held = b if st is None else np.where(live & (np.abs(b - st["b"]) <= hold), st["b"], b)
-            idx = order[np.abs((held ** L["cover_gamma"] * cov[-1])[..., None] - cov).argmin(-1)]
+            noise = dither_noise(b.shape) if L.get("dither") else None
+            idx = order[ink_pick(held ** L["cover_gamma"] * cov[-1], cov, noise)]
             # A style (materials.py) can draw its cells from its own glyph set, same tone mapping.
             # A lighter set inks less: its strokes are brightened by the ink ratio so tone is kept.
             ink = np.ones(idx.shape, np.float32)
@@ -138,9 +176,11 @@ class Ascii:
                         sel = m["style"] == STYLES.index(name)
                         if sel.any():
                             target = held ** L["cover_gamma"] * c2[-1]
-                            pick = np.abs(target[..., None] - c2).argmin(-1)
+                            pick = ink_pick(target, c2, noise)
                             if sty.get("shape") and m["patch"] is not None:
-                                pick = self.shape_pick(layer, o2, c2, target, m["patch"], pick, sel, st, name)
+                                sh = sty["shape"] if isinstance(sty["shape"], dict) else {}
+                                src = m["form"] if sh.get("signal") == "form" else m["patch"]
+                                pick = self.shape_pick(layer, o2, c2, target, src, pick, sel, st, name, sh)
                             idx = np.where(sel, o2[pick], idx)
                             ink = np.where(sel, cov[-1] / c2[-1], ink)
 
@@ -206,11 +246,11 @@ class Ascii:
             parts.append((layer, idx.astype(np.int16), fg.astype(np.float32), bg.astype(np.float32), m["claim"]))
         return parts
 
-    def shape_pick(self, layer, o2, c2, target, patch, pick, sel, st, name):
+    def shape_pick(self, layer, o2, c2, target, patch, pick, sel, st, name, override=None):
         """Among glyphs close in ink to the cell's tone, the one whose mask looks most like the
         cell's own pixel pattern (structure-based ASCII art). Flat cells keep the ink match; a
         cell keeps its last glyph while that glyph scores within look.shape.keep of the best."""
-        S = self.L["shape"]
+        S = {**self.L["shape"], **(override or {})}
         from raster import atlas
         g = atlas(layer["cell"], layer["font"])[o2]                     # (n, ch, cw)
         gz = g - g.mean((1, 2), keepdims=True)
@@ -222,6 +262,8 @@ class Ascii:
         tone = ((c2 - target[..., None]) / (S["sigma"] * c2[-1])) ** 2
         score = S["weight"] * cw_[..., None] * corr - tone
         best = score.argmax(-1)
+        if "form_min" in S:                 # little form: the ink (dithered) choice decides
+            best = np.where(cw_ >= S["form_min"], best, pick)
         key = "shape_" + name
         prev = None if st is None else st.get(key)
         if prev is not None:

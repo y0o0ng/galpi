@@ -8,7 +8,7 @@ RAMP = " .:;+rcvixtJoX%$BW"
 SPARK = "+*"
 EDGE = "-\\|/"                       # line at 0, 45, 90, 135 degrees (y down)
 DOT = "."                            # what the darkest cells show instead of a blank
-EXTRA = "'\"~=≈≡^,_co%&@#…≃≋‾`"             # for the style ramps (look.styles): flow, round, block strokes
+EXTRA = "'\"~=≈≡^,_co%&@#…≃≋‾`°‿⌒ᴗɔ()∩∪O"             # for the style ramps (look.styles): flow, round, block strokes
 GLYPHS = RAMP + SPARK + EDGE + DOT + EXTRA
 SPARK0, EDGE0, DOT0 = len(RAMP), len(RAMP) + len(SPARK), len(RAMP) + len(SPARK) + len(EDGE)
 _atlas, _ramp = {}, {}
@@ -20,11 +20,20 @@ def atlas(cell, size):
         cw, ch = cell
         font = ImageFont.truetype(FONT, size)
         masks = []
-        for g in GLYPHS:
+        asc, desc = font.getmetrics()
+        line = (ch - (asc + desc)) / 2            # the font's line box, centered in the cell
+        for i, g in enumerate(GLYPHS):
             im = Image.new("L", (cw, ch))
             d = ImageDraw.Draw(im)
             l, t, r, b = d.textbbox((0, 0), g, font=font)
-            d.text(((cw - (r - l)) / 2 - l, (ch - (b - t)) / 2 - t), g, fill=255, font=font)
+            if i < len(GLYPHS) - len(EXTRA):
+                y = (ch - (b - t)) / 2 - t        # the look's glyphs: ink centered
+            else:
+                # style glyphs keep their height in the line (_ low, ‾ high, - middle) so shape
+                # matching can follow where a ripple sits; nudged only to stay inside the cell
+                y = line
+                y = round(min(max(y, -t), ch - b))
+            d.text(((cw - (r - l)) / 2 - l, y), g, fill=255, font=font)
             masks.append(np.asarray(im, np.float32) / 255)
         _atlas[key] = np.stack(masks)
     return _atlas[key]
