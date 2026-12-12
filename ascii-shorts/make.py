@@ -24,6 +24,7 @@ def setup(scene_path, preset_name):
     from ascii import Ascii
     preset = load_preset(preset_name)
     spec = json.loads(pathlib.Path(scene_path).read_text())
+    preset["look"].update(spec.get("look", {}))          # a scene may adjust the look (lotus3d: no added saturation)
     if spec.get("clip"):
         from clip import Clip
         E = Clip(scene_path, preset)

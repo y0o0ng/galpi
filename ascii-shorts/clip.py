@@ -80,4 +80,8 @@ class Clip:
         return rgb
 
     def rest(self):
-        return self.frame(0.0)["rgb"]
+        """The exposure reference: the per-pixel median of frames spread over the short. The first
+        frame alone fails a clip that starts from the dark: everything after is overexposed."""
+        n = 25
+        span = self.preset["seconds"] if self.period is None else self.period
+        return np.median([self.frame(span * k / n)["rgb"] for k in range(n)], axis=0).astype(np.float32)
