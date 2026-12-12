@@ -113,12 +113,19 @@ def main():
     with cf.ThreadPoolExecutor(2) as ex:
         for f in cf.as_completed([ex.submit(generate, *j) for j in jobs]):
             print(f.result())
-    (work / "source.json").write_text(json.dumps({
-        "scene": spec_path.name, "ai_generated": True,
-        "generated_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-        "background": {"model": BG_MODEL, "prompt": bg_prompt},
-        "hero": {"model": HERO_MODEL, "prompt": hero_prompt},
-    }, ensure_ascii=False, indent=2))
+    rec = {} if jobs or not (work / "source.json").exists() else json.loads((work / "source.json").read_text())
+    if not rec:
+        rec = {"scene": spec_path.name, "ai_generated": True,
+               "generated_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+               "background": {"model": BG_MODEL, "prompt": bg_prompt},
+               "hero": {"model": HERO_MODEL, "prompt": hero_prompt}}
+    if spec.get("materials"):
+        from PIL import Image
+        from materials import MATERIAL_PROMPT
+        if a.force or jobs or not (work / "material.png").exists():
+            print(edit(BG_MODEL, MATERIAL_PROMPT, Image.open(work / "background.png").convert("RGB"), work / "material.png"))
+        rec["material"] = {"model": BG_MODEL, "edit_of": "background", "prompt": MATERIAL_PROMPT}
+    (work / "source.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

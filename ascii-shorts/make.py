@@ -83,7 +83,8 @@ def main():
                 or (spec.get("materials") and not (work / "material.png").exists()):
             subprocess.run([py, str(ROOT / "source.py"), a.scene], check=True)
     elif not spec.get("clip"):
-        if not (work / "background.png").exists() or not (work / "hero.png").exists():
+        if not (work / "background.png").exists() or not (work / "hero.png").exists() \
+                or (spec.get("materials") and not (work / "material.png").exists()):
             subprocess.run([py, str(ROOT / "source.py"), a.scene], check=True)
         if not (work / "labels.npz").exists():
             subprocess.run([py, str(ROOT / "analyze.py"), a.scene], check=True)

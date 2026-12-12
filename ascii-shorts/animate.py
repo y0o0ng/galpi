@@ -56,6 +56,10 @@ class Engine:
         self.layers_used = S.layers_used
         work = ROOT / "work" / S.name
         self.plate = np.asarray(cover(Image.open(work / "background.png").convert("RGB"), PW, PH), np.float32) / 255
+        self.style = None                    # what the plate is made of (materials.py), if the scene asks
+        if S.spec.get("materials"):
+            from materials import style_map
+            self.style = style_map(work)
         self.py, self.px = np.mgrid[0:PH, 0:PW].astype(np.float32) + 0.5
         self.by, self.bx = np.mgrid[0:LR, 0:LC].astype(np.float32) + 0.5
         self.by *= LH; self.bx *= LW
@@ -143,6 +147,9 @@ class Engine:
         rgb = rgb * up(mul) + up(add)
         spark, vis, decode = up(spark), up(vis), up(decode)
         layer = up(g(S.depth_level))
+        style = None
+        if self.style is not None:          # nearest plate pixel through the camera: ids don't blend
+            style = self.style[np.clip(psy.astype(np.int32), 0, PH - 1), np.clip(psx.astype(np.int32), 0, PW - 1)]
         rim = np.zeros_like(rgb)
         edge_dir = np.full(layer.shape, -1, np.int8)
 
@@ -168,6 +175,8 @@ class Engine:
             body = inb & (a > 0.5)
             spark[win] = np.where(body, hspark, spark[win])
             layer[win][body] = S.hero_layer
+            if style is not None:
+                style[win][body] = 0         # the hero keeps the look's own glyphs
 
             # The fill grows from the hero's center and shrinks back; the outline holds the shape
             # while the body is empty and gives way to it once filled.
@@ -180,7 +189,8 @@ class Engine:
             outline = body & S.hero_outline[qyi, qxi] & (hvis < 1)
             rim[win] = np.where(outline[..., None], hneon * (ex * (1.0 + 0.6 * hon) * (1 - hvis))[..., None], 0)
             edge_dir[win] = np.where(outline, S.hero_edge_dir[qyi, qxi], -1)
-        return dict(rgb=rgb.astype(np.float32), spark=spark.astype(np.float32), layer=layer,
+        extra = {"style": style} if style is not None else {}
+        return dict(**extra, rgb=rgb.astype(np.float32), spark=spark.astype(np.float32), layer=layer,
                     vis=vis.astype(np.float32), decode=decode, rim=rim.astype(np.float32), edge_dir=edge_dir)
 
     def hero_box(self, z, drift, pose):
