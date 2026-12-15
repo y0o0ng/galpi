@@ -6,12 +6,19 @@ A clip scene is scenes/<name>.json with {"clip": "<file in work/<name>/>"}. The 
 divides the short's length and fits in the clip; over the last `fade` seconds of each period
 the clip crossfades into its own start, so the end flows into the beginning. A clip at least as
 long as the short plays straight through, with no loop.
+
+With "hdr": {"knee": k, "gain": g}, the clip also has work/<name>/hdr/L*.png, one per frame: the
+render's scene-linear luminance (blender/lotus.py --hdr). The display video clips light past
+white; what the luminance holds above knee, times gain, in the display's own hue, goes to the
+renderer as `over`: glow only, so the glyphs stay those of the display video.
 """
 import json, pathlib, subprocess
 import numpy as np
 from analyze import PW, PH
 from animate import bilinear
 from scene import ROOT
+
+HDR_SCALE = 8.0                         # blender/lotus.py writes linear luminance / HDR_SCALE
 
 
 def load_clip(path):
@@ -25,6 +32,25 @@ def load_clip(path):
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"crop={cw}:{ch}", "-f", "rawvideo",
                           "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(-1, ch, cw, 3), n / d
+
+
+def load_hdr(folder, shape):
+    """The luminance PNGs as one uint16 array (frames, h, w), cached next to them as .npy and
+    memory-mapped: every render worker shares the same pages."""
+    files = sorted(folder.glob("L*.png"))
+    if len(files) != shape[0]:
+        raise SystemExit(f"{folder}: {len(files)} luminance frames for a clip of {shape[0]}")
+    cache = folder.with_suffix(".npy")
+    if not cache.exists() or cache.stat().st_mtime < max(p.stat().st_mtime for p in files):
+        from PIL import Image
+        a = np.lib.format.open_memmap(cache, "w+", np.uint16, (len(files), *shape[1:3]))
+        for k, p in enumerate(files):
+            im = np.asarray(Image.open(p))
+            if im.shape != shape[1:3]:
+                raise SystemExit(f"{p}: {im.shape}, the clip is {shape[1:3]}")
+            a[k] = im
+        a.flush(); del a
+    return np.load(cache, mmap_mode="r")
 
 
 def clip_loop(length, T, min_fade):
@@ -42,6 +68,9 @@ class Clip:
         cfg = preset["clip"]
         self.layers_used = [cfg["layer"]]
         self.frames, self.fps = load_clip(ROOT / "work" / scene_path.stem / spec["clip"])
+        self.hdr = spec.get("hdr")
+        if self.hdr:
+            self.lum = load_hdr(ROOT / "work" / scene_path.stem / "hdr", self.frames.shape)
         length = len(self.frames) / self.fps
         if length >= preset["seconds"]:
             self.period, self.fade = None, 0.0
@@ -54,30 +83,40 @@ class Clip:
         self.sy, self.sx = py * s - 0.5, px * s - 0.5
 
     def at(self, sec):
-        """The clip at its own time sec, blending linearly between source frames."""
+        """The clip at its own time sec, blending linearly between source frames: the display
+        rgb, and the linear luminance (None without hdr)."""
         f = sec * self.fps
         i = min(int(f), len(self.frames) - 2); w = f - i
         a, b = (self.frames[j].astype(np.float32) / 255 for j in (i, i + 1))
-        return bilinear(a, self.sy, self.sx) * (1 - w) + bilinear(b, self.sy, self.sx) * w
+        rgb = bilinear(a, self.sy, self.sx) * (1 - w) + bilinear(b, self.sy, self.sx) * w
+        if not self.hdr:
+            return rgb, None
+        a, b = (self.lum[j].astype(np.float32) * (HDR_SCALE / 65535) for j in (i, i + 1))
+        return rgb, bilinear(a, self.sy, self.sx) * (1 - w) + bilinear(b, self.sy, self.sx) * w
 
     def frame(self, t):
-        if self.period is None:
-            rgb = self.at(t)
-        else:
-            rgb = self._looped(t)
+        rgb, lum = self.at(t) if self.period is None else self._looped(t)
         z = np.zeros((PH, PW), np.float32)
+        extra = {}
+        if lum is not None:
+            hue = rgb / np.maximum(rgb.max(-1, keepdims=True), 1e-3)
+            past = np.maximum(lum - self.hdr["knee"], 0) * self.hdr["gain"]
+            extra["over"] = (past[..., None] * hue).astype(np.float32)
         return dict(rgb=rgb.astype(np.float32), spark=z, layer=np.full((PH, PW), self.layers_used[0], np.int8),
                     vis=np.ones((PH, PW), np.float32), decode=np.zeros((PH, PW), bool),
-                    rim=np.zeros((PH, PW, 3), np.float32), edge_dir=np.full((PH, PW), -1, np.int8))
+                    rim=np.zeros((PH, PW, 3), np.float32), edge_dir=np.full((PH, PW), -1, np.int8), **extra)
 
     def _looped(self, t):
         u = t % self.period
-        rgb = self.at(u + self.fade)
+        rgb, lum = self.at(u + self.fade)
         if u >= self.period - self.fade:
             w = (u - (self.period - self.fade)) / self.fade
             w = w * w * (3 - 2 * w)
-            rgb = rgb * (1 - w) + self.at(u + self.fade - self.period) * w
-        return rgb
+            rgb2, lum2 = self.at(u + self.fade - self.period)
+            rgb = rgb * (1 - w) + rgb2 * w
+            if lum is not None:
+                lum = lum * (1 - w) + lum2 * w
+        return rgb, lum
 
     def rest(self):
         """The exposure reference: the per-pixel median of frames spread over the short. The first

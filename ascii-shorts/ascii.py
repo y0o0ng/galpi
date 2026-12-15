@@ -145,7 +145,8 @@ class Ascii:
             base = np.clip(rgb, 0, 1)
             mag, coh, which = edge_tensor(f["rgb"], cell)
             out.append(dict(
-                k=k, base=base, over=rgb - base,              # HDR light beyond white: it goes to the glow
+                # HDR light beyond white goes to the glow; a clip's light past its display (`over`) joins it
+                k=k, base=base, over=rgb - base + (pool(f["over"], cell) if "over" in f else 0),
                 b=np.clip((tone_of(base) - self.lo) / max(self.hi - self.lo, 1e-6), 0, 1),
                 edge=mag / self.edge_cut[tuple(cell)], coh=coh, which=which,
                 spark=center(f["spark"], cell), point=center(f["rgb"], cell), vis=pool(f["vis"], cell), decode=center(f["decode"], cell),

@@ -1,7 +1,9 @@
 """③ by Blender: a procedural lotus that blooms and turns in a dark room, lit by its own heart.
 
-blender -b -P blender/lotus.py -- --out <dir or png> [--frame N] [--samples S] [--size WxH]
+blender -b -P blender/lotus.py -- --out <dir or png> [--frame N] [--samples S] [--size WxH] [--hdr <dir>]
 --frame renders one still; without it, every frame of the 30 s clip goes to <dir>/####.png.
+--hdr also writes each frame's scene-linear luminance, before AgX, as 16-bit grayscale PNG scaled
+by 1/HDR_SCALE: the light past white that the display image clips, for the renderer's glow.
 
 Petals are cupped meshes on hinges: each petal's hinge angle is the bloom, so no petal can appear
 or vanish. Outer rings open first. The whole flower turns on its stem from the start of the bloom.
@@ -10,6 +12,7 @@ import argparse, math, sys
 import bpy, bmesh
 
 FPS, SECONDS = 24, 30
+HDR_SCALE = 8.0                        # --hdr PNG value 1.0 = this linear luminance (the heart peaks near 4)
 BUD_END, BLOOM_END = 4.0, 16.0         # seconds: the bud holds, then opens slowly until BLOOM_END
 SPIN_DEG_PER_S = 9.0                   # turning speed from the start of the bloom
 # The flower's own light: a lantern in the heart (pod, stamens and a small point light that shines
@@ -49,6 +52,7 @@ def args():
     p.add_argument("--frame", type=int)
     p.add_argument("--samples", type=int, default=40)
     p.add_argument("--size", default="540x720")
+    p.add_argument("--hdr")
     return p.parse_args(a)
 
 
@@ -298,6 +302,25 @@ def look_at(ob, target):
     ob.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
 
 
+def hdr_output(sc, directory):
+    """Compositor: the display image passes through unchanged; a File Output node also saves the
+    linear luminance without the view transform (save_as_render off), as L<frame>.png."""
+    g = bpy.data.node_groups.new("comp", "CompositorNodeTree")
+    sc.compositing_node_group = g
+    rl = g.nodes.new("CompositorNodeRLayers")
+    bw = g.nodes.new("CompositorNodeRGBToBW")
+    k = g.nodes.new("ShaderNodeMath"); k.operation = "MULTIPLY"; k.inputs[1].default_value = 1 / HDR_SCALE
+    fo = g.nodes.new("CompositorNodeOutputFile")
+    fo.directory, fo.file_name, fo.save_as_render = directory, "", False
+    fo.format.media_type = "IMAGE"
+    fo.format.file_format, fo.format.color_mode, fo.format.color_depth = "PNG", "BW", "16"
+    fo.file_output_items.new("FLOAT", "L")
+    out = g.nodes.new("NodeGroupOutput")
+    g.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+    g.links.new(rl.outputs["Image"], bw.inputs[0]); g.links.new(bw.outputs[0], k.inputs[0])
+    g.links.new(k.outputs[0], fo.inputs[0]); g.links.new(rl.outputs["Image"], out.inputs[0])
+
+
 def render(sc, a):
     w, h = (int(x) for x in a.size.split("x"))
     r = sc.render
@@ -315,6 +338,8 @@ def render(sc, a):
     sc.view_settings.view_transform = "AgX"
     r.image_settings.file_format = "PNG"
     r.use_persistent_data = True       # keep the scene on the GPU between frames
+    if a.hdr:
+        hdr_output(sc, a.hdr)
     if a.frame:
         sc.frame_set(a.frame)
         r.filepath = a.out
