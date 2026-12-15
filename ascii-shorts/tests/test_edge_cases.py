@@ -82,5 +82,32 @@ class GlyphMemory(unittest.TestCase):
             np.testing.assert_array_equal(a, b)
 
 
+
+class Normals(unittest.TestCase):
+    def test_a_bright_surface_draws_the_ramp_of_its_direction(self):
+        """A bright smooth surface leaning up (normal tilted toward screen top) runs left-right:
+        its cells draw from the horizontal direction ramp, and the same frame with no normal
+        plane is the plain render."""
+        from ascii import Ascii
+        from raster import DIRS, GLYPHS, ramp
+        from scene import load_preset
+        P = load_preset("default")
+        P["look"]["normals"] = {"facing": 0.35, "direction": 0.6}
+        rgb = np.full((PH, PW, 3), 0.9, np.float32)
+        n = np.zeros((PH, PW, 3), np.float32); n[..., 1], n[..., 2] = 0.6, 0.8
+        R = Ascii(P, rgb)
+        f = clip_frame(rgb); f["normal"] = n
+        idx = R.choose(R.measure(f, [1]))[0][1]
+        layer = P["layers"][1]
+        horizontal = set(ramp(layer["cell"], layer["font"], DIRS[0])[0].tolist())
+        inner = idx[2:-2, 2:-2]
+        self.assertTrue(np.isin(inner, list(horizontal)).mean() > 0.95, "".join(sorted({GLYPHS[i] for i in inner.ravel()})))
+        self.assertGreater(len(np.unique(inner)), 2, "neighbours should not all share one glyph")
+        plain = Ascii(load_preset("default"), rgb)
+        without = Ascii(P, rgb)
+        for x, y in zip(plain.choose(plain.measure(clip_frame(rgb), [1])), without.choose(without.measure(clip_frame(rgb), [1]))):
+            np.testing.assert_array_equal(x[1], y[1]); np.testing.assert_array_equal(x[2], y[2])
+
+
 if __name__ == "__main__":
     unittest.main()

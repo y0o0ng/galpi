@@ -11,7 +11,7 @@ light that brightens one corner does not re-expose the whole frame.
 """
 import numpy as np
 from PIL import Image, ImageFilter
-from raster import RAMP, SPARK0, EDGE0, DOT0, ramp, draw, expand
+from raster import RAMP, SPARK0, EDGE0, DOT0, DIRS, ramp, draw, expand
 from materials import STYLES
 
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
@@ -90,6 +90,21 @@ def form_patches(f, cell):
     return (p - p.mean((2, 3), keepdims=True)).astype(np.float32)
 
 
+def ink_of(layer):
+    """Every atlas glyph's ink coverage at this layer's size."""
+    from raster import atlas
+    return atlas(layer["cell"], layer["font"]).mean((1, 2))
+
+
+def surface(normal, cell):
+    """Per cell, from a view-space normal plane: how much of the cell is surface, how much that
+    surface faces the camera, and the screen tilt of its normal (x right, y down)."""
+    o = pool((np.abs(normal).sum(-1) > 0).astype(np.float32), cell)
+    s = np.maximum(o, 1e-3)[..., None]
+    v = pool(normal, cell) / s
+    return dict(surface=o, facing=v[..., 2], tilt=np.stack([v[..., 0], -v[..., 1]], -1))
+
+
 def dither_noise(shape):
     """A fixed, evenly spread threshold per cell (interleaved gradient noise): no clumps, no flicker."""
     y, x = np.mgrid[0:shape[0], 0:shape[1]].astype(np.float64)
@@ -155,7 +170,8 @@ class Ascii:
                 # float16: a 30 s render keeps every frame's measurement, and these are most of it
                 patch=patches(f["rgb"], cell).astype(np.float16) if self.L.get("shape") else None,
                 form=form_patches(f, cell).astype(np.float16) if self.L.get("shape") else None,
-                claim=center(f["layer"], cell) == k))
+                claim=center(f["layer"], cell) == k,
+                normal=surface(f["normal"], cell) if "normal" in f else None))
         return out
 
     def choose(self, measured):
@@ -168,6 +184,11 @@ class Ascii:
             layer = self.P["layers"][m["k"]]
             order, cov = ramp(layer["cell"], layer["font"])
             b = m["b"]
+            nm = L.get("normals") if m["normal"] is not None else None
+            on_surface = nm and m["normal"]["surface"] > 0.5
+            if nm:      # a surface turned away from the camera inks less: the form's turn reads as density
+                face = np.clip(m["normal"]["facing"], 0, 1) ** 0.7
+                b = np.where(on_surface, b * (1 - nm["facing"] + nm["facing"] * face), b)
             st = self.state.get(m["k"])
             self._shape_state = {}
             live = (m["vis"] >= 1) & ~m["decode"]                 # transitions always follow the picture
@@ -194,6 +215,21 @@ class Ascii:
                                 pick = self.shape_pick(layer, o2, c2, target, src, pick, sel, st, name, sh)
                             idx = np.where(sel, o2[pick], idx)
                             ink = np.where(sel, cov[-1] / c2[-1], ink)
+
+            # Bright surface cells draw from the ramp of the direction their surface runs (across
+            # its tilt, along the contour), same ink, so a smooth curved face shows its curve
+            # instead of rows of the densest glyph. A light direction glyph is drawn brighter.
+            if nm:
+                tx, ty = m["normal"]["tilt"][..., 0], m["normal"]["tilt"][..., 1]
+                q = np.round(((np.degrees(np.arctan2(ty, tx)) + 90) % 180) / 45).astype(int) % 4
+                sel = on_surface & (held > nm["direction"]) & (np.hypot(tx, ty) > 0.25)
+                have = ink_of(layer)[idx]
+                for d, chars in enumerate(DIRS):
+                    o3, c3 = ramp(layer["cell"], layer["font"], chars)
+                    p3 = ink_pick(np.minimum(have, c3[-1]), c3, noise)
+                    s3 = sel & (q == d)
+                    idx = np.where(s3, o3[p3], idx)
+                    ink = np.where(s3, ink * np.clip(have / c3[p3], 0.5, 2.0), ink)
 
             # A thin edge glyph in a bright cell reads as a hole: keep edges out of the light.
             band = (held > 0.08) & (held < L["edge_max"])

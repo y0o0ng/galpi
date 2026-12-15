@@ -9,7 +9,15 @@ SPARK = "+*"
 EDGE = "-\\|/"                       # line at 0, 45, 90, 135 degrees (y down)
 DOT = "."                            # what the darkest cells show instead of a blank
 EXTRA = "'\"~=≈≡^,_co%&@#…≃≋‾`°‿⌒ᴗɔ()∩∪O"             # for the style ramps (look.styles): flow, round, block strokes
+# Direction ramps (look.normals): glyphs whose strokes run one way, - \ | / as EDGE (y down),
+# katakana (full and halfwidth) and line glyphs measured by their dominant stroke direction
+# (README, 법선 패스). Few glyphs lean \, so that ramp is short and light.
+DIRS = ("ｰニﾆミﾐテラユﾗﾃヲｦﾕ≡ﾁｴﾖ≣", "ヽゝ〵\\ゞべベ", "ットソ|ヵゾドリツハﾄヅバﾚパルﾘ║サﾊカガﾙ‖",
+        "ィノｨ/ヶｯンﾉイｧヮレｲフｿアﾌクケプワウﾂｱグゲチｹｸタﾀｶ")
 GLYPHS = RAMP + SPARK + EDGE + DOT + EXTRA
+GLYPHS += "".join(dict.fromkeys(c for c in "".join(DIRS) if c not in GLYPHS))
+CJK_FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
+E0 = len(RAMP + SPARK + EDGE + DOT)
 SPARK0, EDGE0, DOT0 = len(RAMP), len(RAMP) + len(SPARK), len(RAMP) + len(SPARK) + len(EDGE)
 _atlas, _ramp = {}, {}
 
@@ -23,11 +31,14 @@ def atlas(cell, size):
         asc, desc = font.getmetrics()
         line = (ch - (asc + desc)) / 2            # the font's line box, centered in the cell
         for i, g in enumerate(GLYPHS):
+            if ord(g) > 0x2E80:
+                masks.append(_kana(g, cell))
+                continue
             im = Image.new("L", (cw, ch))
             d = ImageDraw.Draw(im)
             l, t, r, b = d.textbbox((0, 0), g, font=font)
-            if i < len(GLYPHS) - len(EXTRA):
-                y = (ch - (b - t)) / 2 - t        # the look's glyphs: ink centered
+            if not E0 <= i < E0 + len(EXTRA):
+                y = (ch - (b - t)) / 2 - t        # the look's and the direction glyphs: ink centered
             else:
                 # style glyphs keep their height in the line (_ low, ‾ high, - middle) so shape
                 # matching can follow where a ripple sits; nudged only to stay inside the cell
@@ -37,6 +48,14 @@ def atlas(cell, size):
             masks.append(np.asarray(im, np.float32) / 255)
         _atlas[key] = np.stack(masks)
     return _atlas[key]
+
+
+def _kana(g, cell):
+    """A kana's em box squeezed into the cell: full-width glyphs keep their shape, only narrower."""
+    font = ImageFont.truetype(CJK_FONT, 48)
+    box = Image.new("L", (int(font.getlength(g)), font.getmetrics()[0]))
+    ImageDraw.Draw(box).text((0, 0), g, fill=255, font=font)
+    return np.asarray(box.resize(tuple(cell), Image.LANCZOS), np.float32) / 255
 
 
 def ramp(cell, size, chars=RAMP):

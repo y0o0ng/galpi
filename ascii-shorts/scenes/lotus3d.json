@@ -1,1 +1,1 @@
-{"clip": "clip.mp4", "focus": [0.5, 0.5], "look": {"bright_sat": 0, "dot": 0}, "hdr": {"knee": 1.0, "gain": 1.0}, "seamless": true}
+{"clip": "clip.mp4", "focus": [0.5, 0.5], "look": {"bright_sat": 0, "dot": 0, "normals": {"facing": 0.35, "direction": 0.6}}, "hdr": {"knee": 1.0, "gain": 1.0}, "seamless": true}

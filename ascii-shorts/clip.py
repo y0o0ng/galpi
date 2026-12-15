@@ -12,6 +12,10 @@ With "hdr": {"knee": k, "gain": g}, the clip also has work/<name>/hdr/L*.png, on
 render's scene-linear luminance (blender/lotus.py --hdr). The display video clips light past
 white; what the luminance holds above knee, times gain, in the display's own hue, goes to the
 renderer as `over`: glow only, so the glyphs stay those of the display video.
+
+With look.normals, the clip also has work/<name>/passes/N*.png and camera.json (blender/lotus.py
+--passes): each frame's surface normal, which reaches the renderer in view space as `normal`
+(x right, y up, z toward the camera; zero where there is no surface).
 """
 import json, pathlib, subprocess
 import numpy as np
@@ -35,23 +39,31 @@ def load_clip(path):
     return np.frombuffer(raw, np.uint8).reshape(-1, ch, cw, 3), n / d
 
 
-def load_hdr(folder, shape):
-    """The luminance PNGs as one uint16 array (frames, h, w), cached next to them as .npy and
-    memory-mapped: every render worker shares the same pages."""
-    files = sorted(folder.glob("L*.png"))
+def load_pngs(folder, prefix, shape, dtype, depth=()):
+    """One PNG per clip frame (<prefix>*.png) as one array (frames, h, w, *depth), cached next to
+    them as .npy and memory-mapped: every render worker shares the same pages."""
+    files = sorted(folder.glob(f"{prefix}*.png"))
     if len(files) != shape[0]:
-        raise SystemExit(f"{folder}: {len(files)} luminance frames for a clip of {shape[0]}")
+        raise SystemExit(f"{folder}: {len(files)} {prefix} frames for a clip of {shape[0]}")
     cache = folder.with_suffix(".npy")
     if not cache.exists() or cache.stat().st_mtime < max(p.stat().st_mtime for p in files):
         from PIL import Image
-        a = np.lib.format.open_memmap(cache, "w+", np.uint16, (len(files), *shape[1:3]))
+        a = np.lib.format.open_memmap(cache, "w+", dtype, (len(files), *shape[1:3], *depth))
         for k, p in enumerate(files):
-            im = np.asarray(Image.open(p))
-            if im.shape != shape[1:3]:
-                raise SystemExit(f"{p}: {im.shape}, the clip is {shape[1:3]}")
+            im = np.asarray(Image.open(p).convert("RGB") if depth else Image.open(p))
+            if im.shape[:2] != shape[1:3]:
+                raise SystemExit(f"{p}: {im.shape[:2]}, the clip is {shape[1:3]}")
             a[k] = im
         a.flush(); del a
     return np.load(cache, mmap_mode="r")
+
+
+def view_normal(png, cam):
+    """A normal pass frame (world n * 0.5 + 0.5, stored sRGB-encoded by Blender's 8-bit PNG
+    writer) -> view-space normal; the background (stored 0) stays zero."""
+    c = png.astype(np.float32) / 255
+    n = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4) * 2 - 1
+    return (n @ cam) * (np.linalg.norm(n, axis=-1, keepdims=True) > 0.5)
 
 
 def clip_loop(length, T, min_fade):
@@ -71,7 +83,13 @@ class Clip:
         self.frames, self.fps = load_clip(ROOT / "work" / scene_path.stem / spec["clip"])
         self.hdr = spec.get("hdr")
         if self.hdr:
-            self.lum = load_hdr(ROOT / "work" / scene_path.stem / "hdr", self.frames.shape)
+            self.lum = load_pngs(ROOT / "work" / scene_path.stem / "hdr", "L", self.frames.shape, np.uint16)
+        self.normals = None
+        if preset["look"].get("normals"):
+            passes = ROOT / "work" / scene_path.stem / "passes"
+            self.normals = load_pngs(passes, "N", self.frames.shape, np.uint8, (3,))
+            # camera to world; row vectors n @ rot are the normal in the camera's frame
+            self.cam = np.array(json.loads((passes / "camera.json").read_text())["rotation"], np.float32)
         length = self.length = len(self.frames) / self.fps
         self.seamless = bool(spec.get("seamless"))
         if self.seamless:
@@ -94,6 +112,9 @@ class Clip:
         i = min(int(f), len(self.frames) - 2); w = f - i
         a, b = (self.frames[j].astype(np.float32) / 255 for j in (i, i + 1))
         rgb = bilinear(a, self.sy, self.sx) * (1 - w) + bilinear(b, self.sy, self.sx) * w
+        if self.normals is not None:
+            a, b = (view_normal(self.normals[j], self.cam) for j in (i, i + 1))
+            self._normal = bilinear(a, self.sy, self.sx) * (1 - w) + bilinear(b, self.sy, self.sx) * w
         if not self.hdr:
             return rgb, None
         a, b = (self.lum[j].astype(np.float32) * (HDR_SCALE / 65535) for j in (i, i + 1))
@@ -107,6 +128,8 @@ class Clip:
             hue = rgb / np.maximum(rgb.max(-1, keepdims=True), 1e-3)
             past = np.maximum(lum - self.hdr["knee"], 0) * self.hdr["gain"]
             extra["over"] = (past[..., None] * hue).astype(np.float32)
+        if self.normals is not None:          # in a looped clip's crossfade: the normal of the frame faded into
+            extra["normal"] = self._normal.astype(np.float32)
         return dict(rgb=rgb.astype(np.float32), spark=z, layer=np.full((PH, PW), self.layers_used[0], np.int8),
                     vis=np.ones((PH, PW), np.float32), decode=np.zeros((PH, PW), bool),
                     rim=np.zeros((PH, PW, 3), np.float32), edge_dir=np.full((PH, PW), -1, np.int8), **extra)
