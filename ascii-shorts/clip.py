@@ -5,7 +5,8 @@ length and hands its frames to the ASCII renderer.
 A clip scene is scenes/<name>.json with {"clip": "<file in work/<name>/>"}. The loop period
 divides the short's length and fits in the clip; over the last `fade` seconds of each period
 the clip crossfades into its own start, so the end flows into the beginning. A clip at least as
-long as the short plays straight through, with no loop.
+long as the short plays straight through, with no loop. A clip that already ends where it begins
+({"seamless": true}) plays once at its own length: the platform's repeat is the loop.
 
 With "hdr": {"knee": k, "gain": g}, the clip also has work/<name>/hdr/L*.png, one per frame: the
 render's scene-linear luminance (blender/lotus.py --hdr). The display video clips light past
@@ -71,8 +72,12 @@ class Clip:
         self.hdr = spec.get("hdr")
         if self.hdr:
             self.lum = load_hdr(ROOT / "work" / scene_path.stem / "hdr", self.frames.shape)
-        length = len(self.frames) / self.fps
-        if length >= preset["seconds"]:
+        length = self.length = len(self.frames) / self.fps
+        self.seamless = bool(spec.get("seamless"))
+        if self.seamless:
+            self.period, self.fade = None, 0.0
+            print(f"clip {len(self.frames)} frames at {self.fps:g} fps, {length:.2f}s: seamless, plays once at its length")
+        elif length >= preset["seconds"]:
             self.period, self.fade = None, 0.0
             print(f"clip {len(self.frames)} frames at {self.fps:g} fps, {length:.2f}s: plays straight, no loop")
         else:
@@ -122,5 +127,5 @@ class Clip:
         """The exposure reference: the per-pixel median of frames spread over the short. The first
         frame alone fails a clip that starts from the dark: everything after is overexposed."""
         n = 25
-        span = self.preset["seconds"] if self.period is None else self.period
+        span = min(self.preset["seconds"], self.length) if self.period is None else self.period
         return np.median([self.frame(span * k / n)["rgb"] for k in range(n)], axis=0).astype(np.float32)

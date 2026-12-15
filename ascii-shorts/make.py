@@ -91,11 +91,12 @@ def main():
             subprocess.run([py, str(ROOT / "analyze.py"), a.scene], check=True)
     from scene import load_preset
     preset = load_preset(a.preset)
-    frames = int(preset["seconds"] * preset["fps"])
     out = pathlib.Path(a.out) if a.out else ROOT / "out" / f"{name}.mp4"
     out.parent.mkdir(parents=True, exist_ok=True)
 
     E, R = setup(a.scene, a.preset)
+    # a seamless clip is as long as it is; everything else fills the short
+    frames = round((E.length if getattr(E, "seamless", False) else preset["seconds"]) * preset["fps"])
     if a.stills:
         # A still has no previous frame to hold glyphs from; it shows the frame as it is.
         init_finish(a.preset, frames)
@@ -125,8 +126,9 @@ def main():
     # Glyph choice remembers earlier frames. One warm-up pass over the whole loop (on cached
     # measurements, it is cheap) leaves the memory where the last frame does, so frame 0
     # continues from frame N-1 and the loop seam holds the same glyphs. A clip that plays
-    # straight has no seam: warming up would carry its last frame into its first.
-    if getattr(E, "period", 0) is not None:
+    # straight has no seam: warming up would carry its last frame into its first. A seamless clip's
+    # seam is the platform's repeat, so it warms up like a loop.
+    if getattr(E, "period", 0) is not None or getattr(E, "seamless", False):
         for m in measured():
             R.choose(m)
     chosen = ((i, R.choose(m)) for i, m in enumerate(measured()))
