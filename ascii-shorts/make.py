@@ -101,6 +101,7 @@ def main():
         init_finish(a.preset, frames)
         for s in a.stills.split(","):
             i = int(float(s) * preset["fps"])
+            R.state = {}                                  # nor the glyphs of the still before it
             parts = R.choose(R.measure(E.frame(i / preset["fps"]), E.layers_used))
             img = np.frombuffer(finish_frame((i, parts)), np.uint8).reshape(H, W, 3)
             Image.fromarray(img).save(out.with_name(f"{out.stem}-{s}s.png"))
@@ -135,7 +136,9 @@ def main():
             if k % 150 == 0:
                 print(f"frame {k}/{frames}", flush=True)
     store.close()
-    ff.stdin.close(); ff.wait()
+    ff.stdin.close()
+    if ff.wait():
+        sys.exit(f"ffmpeg failed (exit {ff.returncode}): {out}")
     print(out)
 
 

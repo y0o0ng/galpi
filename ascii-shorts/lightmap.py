@@ -60,6 +60,9 @@ def find(scene, work, rise=0.2, level=0.35, min_px=40, min_side=6):
     day, night = load(still(scene.spec, work)), load(Image.open(work / "night.png").convert("RGB"))
     solid = scene.cover > 0.5                                   # lights live on the layers, not the sky
     ld, ln = day @ LUM, night @ LUM
+    if not solid.any():                                         # sky only: no lights, and no median to take
+        np.savez(cache, lights="[]")
+        return []
     g = float(np.median(ln[solid] / np.maximum(ld[solid], 0.03)))   # how much the night darkened things
     mask = solid & (ln - g * ld > rise) & (ln > level)
     lights = []

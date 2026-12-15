@@ -129,7 +129,8 @@ class Ascii:
         self.edge_cut = {}
         for layer in preset["layers"]:
             mag, _, _ = edge_tensor(reference, layer["cell"])
-            self.edge_cut[tuple(layer["cell"])] = np.percentile(mag, self.L["edge_pct"])
+            # floor: a near-black reference has no edges to take a percentile of (real scenes: 0.074 and up)
+            self.edge_cut[tuple(layer["cell"])] = max(np.percentile(mag, self.L["edge_pct"]), 0.03)
         self.rng = np.random.default_rng(seed)
 
         self.state = {}

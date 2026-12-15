@@ -70,7 +70,7 @@ def depth_map(im):
     d = sess.run(None, {"pixel_values": x.transpose(2, 0, 1)[None].astype(np.float32)})[0][0]
     d = np.asarray(Image.fromarray(d.astype(np.float32), mode="F").resize(im.size, Image.BILINEAR))
     lo, hi = np.percentile(d, [1, 99])
-    return np.clip((d - lo) / (hi - lo), 0, 1)          # 0 far .. 1 near (model gives relative disparity)
+    return np.clip((d - lo) / max(hi - lo, 1e-6), 0, 1)          # 0 far .. 1 near (model gives relative disparity)
 
 
 def multi_otsu3(v, bins=64):
@@ -117,7 +117,7 @@ def blobs(mask, min_cells):
 def analyze_background(im):
     rgb_px = np.asarray(im, np.float32) / 255
     b_px = brightness(rgb_px)
-    b_px = np.clip(b_px / np.percentile(b_px, 99.5), 0, 1)
+    b_px = np.clip(b_px / max(np.percentile(b_px, 99.5), 1e-6), 0, 1)
 
     color = pool(rgb_px)
     bright = pool(b_px)
