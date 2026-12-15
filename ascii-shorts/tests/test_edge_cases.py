@@ -54,5 +54,33 @@ class EdgeCases(unittest.TestCase):
             self.assertEqual(lightmap.find(scene, work), [])
 
 
+def clip_frame(rgb):
+    """A frame as the clip path hands it to the renderer."""
+    h, w, _ = rgb.shape
+    z = np.zeros((h, w), np.float32)
+    return dict(rgb=rgb, spark=z, layer=np.ones((h, w), np.int8), vis=np.ones((h, w), np.float32),
+                decode=np.zeros((h, w), bool), rim=np.zeros((h, w, 3), np.float32),
+                edge_dir=np.full((h, w), -1, np.int8))
+
+
+class GlyphMemory(unittest.TestCase):
+    def test_a_cell_that_goes_black_goes_empty(self):
+        """Glyph memory holds a cell's glyph while its tone moves less than look.hold; a dim cell
+        that goes black moves less than that, and its dot stayed on the black forever."""
+        from ascii import Ascii
+        from scene import load_preset
+        P = load_preset("default")
+        ref = np.zeros((PH, PW, 3), np.float32); ref[:, : PW // 2] = 1.0
+        dim = np.zeros((PH, PW, 3), np.float32); dim[:, PW // 2:] = 0.045
+        black = np.zeros((PH, PW, 3), np.float32)
+        R = Ascii(P, ref)
+        ids = lambda R, rgb: [part[1] for part in R.choose(R.measure(clip_frame(rgb), [1]))]
+        empty = ids(Ascii(P, ref), black)
+        first = ids(R, dim)
+        self.assertFalse(all(np.array_equal(a, b) for a, b in zip(first, empty)), "the dim cells must ink something")
+        for a, b in zip(ids(R, black), empty):
+            np.testing.assert_array_equal(a, b)
+
+
 if __name__ == "__main__":
     unittest.main()

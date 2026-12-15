@@ -171,8 +171,11 @@ class Ascii:
             st = self.state.get(m["k"])
             self._shape_state = {}
             live = (m["vis"] >= 1) & ~m["decode"]                 # transitions always follow the picture
-            held = b if st is None else np.where(live & (np.abs(b - st["b"]) <= hold), st["b"], b)
             noise = dither_noise(b.shape) if L.get("dither") else None
+            # a cell the picture leaves empty goes empty: from a dim glyph the step to black is
+            # smaller than hold, and the dot would stay on the black for good
+            empty = ink_pick(b ** L["cover_gamma"] * cov[-1], cov, noise) == 0
+            held = b if st is None else np.where(live & ~empty & (np.abs(b - st["b"]) <= hold), st["b"], b)
             idx = order[ink_pick(held ** L["cover_gamma"] * cov[-1], cov, noise)]
             # A style (materials.py) can draw its cells from its own glyph set, same tone mapping.
             # A lighter set inks less: its strokes are brightened by the ink ratio so tone is kept.

@@ -451,9 +451,10 @@ def build():
         s = bpy.context.object; s.parent = root; s.data.materials.append(stamen)
     bpy.ops.mesh.primitive_cylinder_add(radius=0.008, depth=1.2, location=(0, 0, -0.6), vertices=16)
     stem = bpy.context.object
-    stem_m = flat_material("stem", (0.25, 0.55, 0.15), 0.6, emit=0.18)
+    # a muted green that barely glows: a bright saturated stem read as a neon tube in ASCII
+    stem_m = flat_material("stem", (0.12, 0.26, 0.08), 0.6, emit=0.04)
     stem.data.materials.append(stem_m)
-    foliage = leaves(flat_material("stalk", (0.18, 0.40, 0.11), 0.6, emit=0.08))
+    foliage = leaves(flat_material("stalk", (0.10, 0.22, 0.07), 0.6, emit=0.03))
 
     # turning: one full turn, so the last frame leads into the first
     for t in [x * 0.25 for x in range(int(SECONDS / 0.25) + 1)]:
