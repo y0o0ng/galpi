@@ -96,6 +96,13 @@ def ink_of(layer):
     return atlas(layer["cell"], layer["font"]).mean((1, 2))
 
 
+def majority(style, cell):
+    """Per cell, the material covering most of it."""
+    kinds = np.unique(style)
+    share = np.stack([pool((style == s).astype(np.float32), cell) for s in kinds], -1)
+    return kinds[share.argmax(-1)].astype(style.dtype)
+
+
 def surface(normal, cell):
     """Per cell, from a view-space normal plane: how much of the cell is surface, how much that
     surface faces the camera, and the screen tilt of its normal (x right, y down)."""
@@ -165,7 +172,8 @@ class Ascii:
                 b=np.clip((tone_of(base) - self.lo) / max(self.hi - self.lo, 1e-6), 0, 1),
                 edge=mag / self.edge_cut[tuple(cell)], coh=coh, which=which,
                 spark=center(f["spark"], cell), point=center(f["rgb"], cell), vis=pool(f["vis"], cell), decode=center(f["decode"], cell),
-                style=center(f["style"], cell) if "style" in f else None,   # what the cell is made of (materials.py)
+                # what the cell is made of (materials.py): with object ids, what most of it is made of
+                style=(majority(f["style"], cell) if self.L.get("objects") else center(f["style"], cell)) if "style" in f else None,
                 rim=pool(f["rim"], cell, "max"), rim_dir=center(f["edge_dir"], cell),
                 # float16: a 30 s render keeps every frame's measurement, and these are most of it
                 patch=patches(f["rgb"], cell).astype(np.float16) if self.L.get("shape") else None,
@@ -223,6 +231,9 @@ class Ascii:
                 tx, ty = m["normal"]["tilt"][..., 0], m["normal"]["tilt"][..., 1]
                 q = np.round(((np.degrees(np.arctan2(ty, tx)) + 90) % 180) / 45).astype(int) % 4
                 sel = on_surface & (held > nm["direction"]) & (np.hypot(tx, ty) > 0.25)
+                if m["style"] is not None:    # a material with glyphs of its own keeps them
+                    own = [STYLES.index(n) for n, s in L.get("styles", {}).items() if "glyphs" in s]
+                    sel &= ~np.isin(m["style"], own)
                 have = ink_of(layer)[idx]
                 for d, chars in enumerate(DIRS):
                     o3, c3 = ramp(layer["cell"], layer["font"], chars)

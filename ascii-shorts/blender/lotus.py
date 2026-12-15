@@ -5,7 +5,9 @@ blender -b -P blender/lotus.py -- --out <dir or png> [--frame N] [--samples S] [
 --hdr also writes each frame's scene-linear luminance, before AgX, as 16-bit grayscale PNG scaled
 by 1/HDR_SCALE: the light past white that the display image clips, for the renderer's glow.
 --passes also writes each frame's surface normal (world space, n * 0.5 + 0.5, 8-bit RGB PNG, as
-N<frame>.png; no surface reads as 0) and camera.json, the camera's rotation, to turn it into view space.
+N<frame>.png; no surface reads as 0), each pixel's object (I<frame>.png, 16-bit, OBJECT_IDS / 65535:
+0 nothing, 1 petal, 2 heart, 3 stem, 4 leaf, 5 leaf stalk) and camera.json, the camera's rotation,
+to turn the normal into view space.
 
 Petals are cupped meshes on hinges: each petal's hinge angle is the bloom, so no petal can appear
 or vanish. Outer rings open first. The whole flower turns on its stem from the start of the bloom.
@@ -16,6 +18,7 @@ import argparse, math, random, sys
 import bpy, bmesh
 
 FPS, SECONDS = 24, 27
+OBJECT_IDS = {"petal": 1, "heart": 2, "stem": 3, "leaf": 4, "stalk": 5}
 HDR_SCALE = 8.0                        # --hdr PNG value 1.0 = this linear luminance (the heart peaks near 4)
 BUD_END, BLOOM_END = 1.5, 13.5         # seconds: the bud holds, then opens slowly until BLOOM_END
 CLOSE_T, CLOSE_END = 19.5, 25.5        # it closes back into the bud, inner rings first
@@ -215,6 +218,7 @@ def stalk(name, base, top, mat, radius=0.006):
     a.co, a.handle_left, a.handle_right = base, base - up, base + up + mathutils.Vector((0.03, 0, 0))
     b.co, b.handle_left, b.handle_right = top, top - up, top + up
     ob = bpy.data.objects.new(name, cu)
+    ob.pass_index = OBJECT_IDS["stalk"]
     cu.materials.append(mat)
     bpy.context.scene.collection.objects.link(ob)
     return ob
@@ -230,7 +234,7 @@ def leaves(stalk_m):
         me = pad_mesh(f"pad{k}", *shape) if is_pad else scroll_mesh(f"scroll{k}", *shape)
         me.materials.append(pad_m if is_pad else scroll_m)
         ob = bpy.data.objects.new(me.name, me)
-        ob.location, ob.rotation_euler = at, rot
+        ob.location, ob.rotation_euler, ob.pass_index = at, rot, OBJECT_IDS["leaf"]
         bpy.context.scene.collection.objects.link(ob)
         sol = ob.modifiers.new("solid", "SOLIDIFY"); sol.thickness = 0.002
         lean = 0.04 if at[0] < 0 else -0.03
@@ -402,7 +406,7 @@ def build():
             hinge.parent = yaw
             hinge.location = (0, r0, h0)
             ob = bpy.data.objects.new(f"petal{r}_{k}", me)
-            ob.parent = hinge
+            ob.parent = hinge; ob.pass_index = OBJECT_IDS["petal"]
             sub = ob.modifiers.new("sub", "SUBSURF"); sub.levels = sub.render_levels = 2
             sol = ob.modifiers.new("solid", "SOLIDIFY"); sol.thickness = 0.002
             for o in (yaw, hinge, ob):
@@ -422,7 +426,7 @@ def build():
 
     # seed pod, stamens, stem
     bpy.ops.mesh.primitive_cylinder_add(radius=0.024, depth=0.045, location=(0, 0, 0.045), vertices=48)
-    pod = bpy.context.object; pod.parent = root
+    pod = bpy.context.object; pod.parent = root; pod.pass_index = OBJECT_IDS["heart"]
     bev = pod.modifiers.new("bev", "BEVEL"); bev.width = 0.006; bev.segments = 4
     podm = flat_material("pod", (0.85, 0.75, 0.15), 0.6, emit=POD_EMIT)
     pod.data.materials.append(podm)
@@ -431,7 +435,7 @@ def build():
         a = 2 * math.pi * k / 9
         rr = 0.013 if k else 0.0
         bpy.ops.mesh.primitive_uv_sphere_add(radius=0.004, location=(rr * math.cos(a), rr * math.sin(a), 0.067))
-        s = bpy.context.object; s.parent = root
+        s = bpy.context.object; s.parent = root; s.pass_index = OBJECT_IDS["heart"]
         s.data.materials.append(flat_material("seed", (0.35, 0.45, 0.08), 0.5))
     stamen = flat_material("stamen", (1.0, 0.7, 0.15), 0.4, emit=STAMEN_EMIT)
     keyframe_glow(stamen.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"], STAMEN_EMIT)
@@ -451,9 +455,9 @@ def build():
         bpy.ops.mesh.primitive_cylinder_add(radius=0.0012, depth=0.045, vertices=6,
                                             location=(0.029 * math.cos(a), 0.029 * math.sin(a), 0.045),
                                             rotation=(-0.35 * math.sin(a), 0.35 * math.cos(a), 0))
-        s = bpy.context.object; s.parent = root; s.data.materials.append(stamen)
+        s = bpy.context.object; s.parent = root; s.pass_index = OBJECT_IDS["heart"]; s.data.materials.append(stamen)
     bpy.ops.mesh.primitive_cylinder_add(radius=0.008, depth=1.2, location=(0, 0, -0.6), vertices=16)
-    stem = bpy.context.object
+    stem = bpy.context.object; stem.pass_index = OBJECT_IDS["stem"]
     # a muted green that barely glows: a bright saturated stem read as a neon tube in ASCII
     stem_m = flat_material("stem", (0.12, 0.26, 0.08), 0.6, emit=0.04)
     stem.data.materials.append(stem_m)
@@ -534,6 +538,10 @@ def compositor(sc, hdr, passes):
         g.links.new(k.outputs[0], fo.inputs[0])
     if passes:
         sc.view_layers[0].use_pass_normal = True
+        sc.view_layers[0].use_pass_object_index = True
+        k = g.nodes.new("ShaderNodeMath"); k.operation = "MULTIPLY"; k.inputs[1].default_value = 1 / 65535
+        fi = file_output(g, passes, "BW", "16", "FLOAT", "I")
+        g.links.new(rl.outputs["Object Index"], k.inputs[0]); g.links.new(k.outputs[0], fi.inputs[0])
         enc = g.nodes.new("ShaderNodeVectorMath"); enc.operation = "MULTIPLY_ADD"
         enc.inputs[1].default_value = enc.inputs[2].default_value = (0.5, 0.5, 0.5)
         fo = file_output(g, passes, "RGB", "8", "RGBA", "N")

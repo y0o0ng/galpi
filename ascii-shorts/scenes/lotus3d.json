@@ -1,1 +1,1 @@
-{"clip": "clip.mp4", "focus": [0.5, 0.5], "look": {"bright_sat": 0, "dot": 0, "normals": {"facing": 0.35, "direction": 0.6}}, "hdr": {"knee": 1.0, "gain": 1.0}, "seamless": true}
+{"clip": "clip.mp4", "focus": [0.5, 0.5], "look": {"bright_sat": 0, "dot": 0, "normals": {"facing": 0.35, "direction": 0.6}, "objects": {"4": "foliage"}, "styles": {"foliage": {"glyphs": " .,:;'\u00b0\u203f\u2312\u1d17c\u0254()\u2229\u222ao%O&@"}}}, "hdr": {"knee": 1.0, "gain": 1.0}, "seamless": true}

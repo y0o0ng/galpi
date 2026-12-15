@@ -15,7 +15,9 @@ renderer as `over`: glow only, so the glyphs stay those of the display video.
 
 With look.normals, the clip also has work/<name>/passes/N*.png and camera.json (blender/lotus.py
 --passes): each frame's surface normal, which reaches the renderer in view space as `normal`
-(x right, y up, z toward the camera; zero where there is no surface).
+(x right, y up, z toward the camera; zero where there is no surface). With look.objects, a map
+from the object ids of passes/I*.png to materials (materials.STYLES), the clip also hands over
+`style`: what each pixel is made of, so a material can draw from its own glyphs (look.styles).
 """
 import json, pathlib, subprocess
 import numpy as np
@@ -45,7 +47,7 @@ def load_pngs(folder, prefix, shape, dtype, depth=()):
     files = sorted(folder.glob(f"{prefix}*.png"))
     if len(files) != shape[0]:
         raise SystemExit(f"{folder}: {len(files)} {prefix} frames for a clip of {shape[0]}")
-    cache = folder.with_suffix(".npy")
+    cache = folder.parent / f"{folder.name}-{prefix}.npy"
     if not cache.exists() or cache.stat().st_mtime < max(p.stat().st_mtime for p in files):
         from PIL import Image
         a = np.lib.format.open_memmap(cache, "w+", dtype, (len(files), *shape[1:3], *depth))
@@ -90,6 +92,14 @@ class Clip:
             self.normals = load_pngs(passes, "N", self.frames.shape, np.uint8, (3,))
             # camera to world; row vectors n @ rot are the normal in the camera's frame
             self.cam = np.array(json.loads((passes / "camera.json").read_text())["rotation"], np.float32)
+        self.ids = None
+        objects = preset["look"].get("objects")
+        if objects:
+            from materials import STYLES
+            self.ids = load_pngs(ROOT / "work" / scene_path.stem / "passes", "I", self.frames.shape, np.uint16)
+            self.lut = np.zeros(65536, np.int8)
+            for k, name in objects.items():
+                self.lut[int(k)] = STYLES.index(name)
         length = self.length = len(self.frames) / self.fps
         self.seamless = bool(spec.get("seamless"))
         if self.seamless:
@@ -104,6 +114,8 @@ class Clip:
         py, px = np.mgrid[0:PH, 0:PW].astype(np.float32) + 0.5
         s = self.frames.shape[2] / PW
         self.sy, self.sx = py * s - 0.5, px * s - 0.5
+        self.iy = np.clip(np.round(self.sy), 0, self.frames.shape[1] - 1).astype(int)   # nearest source pixel
+        self.ix = np.clip(np.round(self.sx), 0, self.frames.shape[2] - 1).astype(int)
 
     def at(self, sec):
         """The clip at its own time sec, blending linearly between source frames: the display
@@ -115,6 +127,8 @@ class Clip:
         if self.normals is not None:
             a, b = (view_normal(self.normals[j], self.cam) for j in (i, i + 1))
             self._normal = bilinear(a, self.sy, self.sx) * (1 - w) + bilinear(b, self.sy, self.sx) * w
+        if self.ids is not None:              # ids do not blend: the nearer frame's
+            self._style = self.lut[self.ids[i + (w >= 0.5)][self.iy, self.ix]]
         if not self.hdr:
             return rgb, None
         a, b = (self.lum[j].astype(np.float32) * (HDR_SCALE / 65535) for j in (i, i + 1))
@@ -130,6 +144,8 @@ class Clip:
             extra["over"] = (past[..., None] * hue).astype(np.float32)
         if self.normals is not None:          # in a looped clip's crossfade: the normal of the frame faded into
             extra["normal"] = self._normal.astype(np.float32)
+        if self.ids is not None:
+            extra["style"] = self._style
         return dict(rgb=rgb.astype(np.float32), spark=z, layer=np.full((PH, PW), self.layers_used[0], np.int8),
                     vis=np.ones((PH, PW), np.float32), decode=np.zeros((PH, PW), bool),
                     rim=np.zeros((PH, PW, 3), np.float32), edge_dir=np.full((PH, PW), -1, np.int8), **extra)

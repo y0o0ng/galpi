@@ -109,5 +109,36 @@ class Normals(unittest.TestCase):
             np.testing.assert_array_equal(x[1], y[1]); np.testing.assert_array_equal(x[2], y[2])
 
 
+
+class Objects(unittest.TestCase):
+    def test_a_cell_takes_the_material_covering_most_of_it(self):
+        """Its center pixel can belong to a sliver of another material; most of the cell decides."""
+        from ascii import majority, center
+        st = np.zeros((12, 8), np.int8); st[:, :3] = 4          # leaf on 3 of 8 columns, center is not leaf
+        st2 = np.zeros((12, 8), np.int8); st2[:, 3:] = 4        # leaf on 5 of 8 columns, center is leaf
+        self.assertEqual(majority(st, (8, 12))[0, 0], 0); self.assertEqual(center(st, (8, 12))[0, 0], 0)
+        self.assertEqual(majority(st2, (8, 12))[0, 0], 4)
+
+    def test_a_material_with_its_own_glyphs_keeps_them_on_a_bright_surface(self):
+        """Direction glyphs are for surfaces without glyphs of their own: a bright leaf with a
+        normal plane still draws from its material's glyphs."""
+        from ascii import Ascii
+        from materials import STYLES
+        from raster import ramp
+        from scene import load_preset
+        P = load_preset("default")
+        glyphs = P["look"]["styles"]["foliage"]["glyphs"]
+        P["look"].update(normals={"facing": 0.35, "direction": 0.6}, objects={"4": "foliage"},
+                         styles={"foliage": {"glyphs": glyphs}})
+        rgb = np.full((PH, PW, 3), 0.9, np.float32)
+        n = np.zeros((PH, PW, 3), np.float32); n[..., 1], n[..., 2] = 0.6, 0.8
+        f = clip_frame(rgb); f["normal"] = n; f["style"] = np.full((PH, PW), STYLES.index("foliage"), np.int8)
+        R = Ascii(P, rgb)
+        idx = R.choose(R.measure(f, [1]))[0][1]
+        layer = P["layers"][1]
+        own = set(ramp(layer["cell"], layer["font"], glyphs)[0].tolist())
+        self.assertTrue(np.isin(idx[2:-2, 2:-2], list(own)).all())
+
+
 if __name__ == "__main__":
     unittest.main()
