@@ -4,7 +4,7 @@ blender -b -P blender/tram_stop.py -- --out <dir or png> [--frame N] [--samples 
 Same command line and outputs as lotus.py (display, --hdr luminance, --passes normal and object index).
 
 One voxel is 0.1 units (0.25 m). The ground block is 70 x 74 voxels with the track along x and the hill rising along y in four terraces. The camera is
-orthographic, 35 degrees down, turned 45 degrees: sx = (x + y) * 0.707, so x runs right and toward the
+orthographic, 30 degrees down, turned 45 degrees (2:1 pixel isometric): sx = (x + y) * 0.707, so x runs right and toward the
 camera, y right and away. pass_index: 1 ground/platform, 2 rails, 3 tram, 4 people, 5 poles/lamps/signal/
 wires, 6 tree/foliage, 7 houses, 8 small props, 9 moon/stars, 10 sea.
 """
@@ -20,8 +20,9 @@ from voxel import mesh_object, Grid
 FPS, FRAMES = 24, 3
 V = 0.1                                   # voxel size in scene units
 SX, SY, ZMIN = 70, 76, -26
-ELEV, AZ = 42.0, 45.0
-ORTHO = 12.0                              # view width in units = 30 px per unit at 360 px, so one voxel (0.1) is 3 px wide
+ELEV, AZ = 30.0, 45.0                     # 2:1 pixel isometric: a horizontal voxel edge steps 2 px across, 1 px up
+PX_W = 360                                # the pixel-art render width
+ORTHO = PX_W * V * math.sqrt(0.5) / 2     # a voxel's horizontal edge spans exactly 2 px across at PX_W
 TARGET = (35, 37, 15)                     # voxel coordinates the camera looks at; centre_target() moves it to centre the diorama
 SHIFT_Y = 0.0
 SEA_Z = -34                               # voxels
@@ -265,6 +266,9 @@ def center_target():
 def cam_setup(sc):
     d, fwd, right, up = cam_basis()
     T = mathutils.Vector(TARGET) * V
+    s = PX_W / ORTHO                                      # px per unit at the pixel size
+    fx = (-T.dot(right) * s + PX_W / 2) % 1; fy = (-T.dot(up) * s + PX_W * 2 / 3) % 1
+    T = T + right * (fx / s) + up * (fy / s)              # the voxel lattice's origin lands on a pixel corner
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
     sc.collection.objects.link(cam); sc.camera = cam
     cam.data.type = "ORTHO"
@@ -432,7 +436,7 @@ def lighting(sc):
 if __name__ == "__main__":
     a = args()
     sc = build()
-    if int(a.size.split("x")[0]) <= 300:          # pixel-art size: no denoiser blur, a narrow pixel filter, so voxel edges stay crisp
-        render(sc, a, denoise=False, filter_width=0.6)
+    if int(a.size.split("x")[0]) == PX_W:         # pixel-art size: the narrowest pixel filter, so a voxel edge is one hard pixel step
+        render(sc, a, filter_width=0.01)
     else:
         render(sc, a)
