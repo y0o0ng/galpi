@@ -5,7 +5,8 @@ python sound.py <scene.json> --timeline <timeline.json> --out <wav> [--report]
 
 Taste copied from the reels sound kit (reels/px/sfxkit.py, nothing imported): triangle waves and low-passed noise only, every sound
 low-passed at -12 dB/oct, fundamentals mostly in 150-800 Hz, a tail on everything, nothing piercing. Levels are the RMS of the sound's
-active part (samples above -40 dB of its peak): short sounds about -26..-30 dB, beds about -30..-41 dB.
+active part (samples above -40 dB of its peak). Levels are a hierarchy, not one level: event sounds in front (-30..-20 dB), what runs
+underneath (beds, follow) below -30 dB, broadband noise (wind, wheels) lower still because it sounds louder at the same number.
 
 KINDS: one entry per sound, a dict with a "form":
   hit     a short sound made of layers; the table entry says everything about it
