@@ -461,6 +461,57 @@ def walker(coat, pants, hair, skin="skin1", pose="stand", extra=None, long_coat=
     return g.rot90({"+y": 0, "-x": 1, "-y": 2, "+x": 3}[facing])
 
 
+# ------------------------------------------------------------------ covers at the block's ends
+
+def rock_mass(L, D, H, hole=None, seed=7, profile=None):
+    """A stone outcrop L x D x H with a grassy top, built to hide things that pass behind or through it. `hole` is a list of
+    (z0, z1, y0, y1) boxes carved through the whole length along x (a tunnel, stepped to an arch); the portal at the +x end gets a
+    light rim of dressed stone. `profile(x, y)` gives a column's height (default H), to round the outcrop's edges."""
+    g = Grid(PAL, (L, D, H))
+    for x in range(L):
+        for y in range(D):
+            for z in range(profile(x, y) if profile else H):
+                top = (profile(x, y) if profile else H) - 1
+                c = "wall" if (x // 3 + y // 3 + z // 2) % 2 else "wall2"
+                h = _hash(x, y, z, seed)
+                if h > 0.92:
+                    c = "rock" if h > 0.96 else "rock2"
+                if z == top:
+                    c = ("grass", "grass2", "grass3")[int(h * 3) % 3]
+                elif z == top - 1:
+                    c = "dirt1" if h > 0.5 else "wall_top"
+                g.a[x, y, z] = PAL[c]
+    for z0, z1, y0, y1 in hole or ():
+        g.box(0, y0, z0, L, y1, z1, 0)
+    if hole:
+        rim = np.zeros((D, H), bool)
+        for z0, z1, y0, y1 in hole:
+            rim[max(y0 - 1, 0):y1 + 1, max(z0 - 1, 0):z1 + 1] = True
+        for y in range(D):
+            for z in range(H - 2):
+                if rim[y, z] and g.a[L - 1, y, z]:
+                    g.a[L - 1, y, z] = PAL["wall_top"]
+    return g
+
+
+def hut(L=4, D=12, wall_h=8, wall="plaster2", roof=("roof_r", "roof_r2")):
+    """A small lodge L x D, its long side along y, a gable roof along y; lit windows on the -y and +x faces and a door on +x."""
+    H = wall_h + 5
+    g = Grid(PAL, (L, D, H))
+    g.box(0, 0, 0, L, D, 1, "base")
+    g.box(0, 0, 1, L, D, wall_h, wall)
+    g.box(0, 0, wall_h, L, D, wall_h + 1, roof[0])
+    g.box(1, 0, wall_h + 1, L - 1, D, wall_h + 2, roof[1])
+    g.box(1, 0, wall_h + 2, L - 1, D, wall_h + 3, roof[0])
+    g.box(1, D - 4, wall_h + 3, L - 1, D - 2, wall_h + 5, "chim")
+    wz = (3, 6)
+    g.box(1, 0, wz[0], L - 1, 1, wz[1], "win")
+    for a in (2, 8):
+        g.box(L - 1, a, wz[0], L, a + 2, wz[1], "win")
+    g.box(L - 1, 5, 1, L, 7, 5, "door")
+    return g
+
+
 # ------------------------------------------------------------------ houses
 
 def house(w, d, wall_h, roof_h, wall="plaster", roof=("roof_a", "roof_b"), win_cols=(), lit=None, seed=1, two_floors=False, door_x=None, lit_p=0.7, toggle=None, panes=None):

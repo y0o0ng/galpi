@@ -34,7 +34,7 @@ HORIZON = 0.42                            # window y (0 bottom, 1 top) of the se
 IDS = {"ground": 1, "rails": 2, "tram": 3, "people": 4, "poles": 5, "tree": 6, "houses": 7, "props": 8, "stars": 9, "sea": 10}
 LAMP_W = 90.0
 MOON_W, FILL_W = 1.2, 0.9
-MOVERS = ("tram_", "p1_", "p2_", "w_", "petal")
+MOVERS = ("tram_", "b_", "p1_", "p2_", "w_", "petal")
 lights = []                               # (name, world position) of the lamp heads, set while building
 CLIP = (0.0, SX * V)                      # things that leave the block through its ends (tram, people) are cut off here
 ANIM = {}                                 # what animate() poses, filled while building
@@ -47,8 +47,7 @@ DEPART = (336, 436)                       # it accelerates out to the right unti
 X_IN = -37                                # rear x with the whole tram left of the block
 BLINK = ((16, 160), (328, 444))           # the crossing lamps alternate while the tram approaches and while it leaves
 BLINK_HALF = 12
-WALK = 0.25                               # a walker's speed, voxels per frame
-LEG = 6                                   # frames a leg pose is held; positions update every 2 frames (on twos)
+HOP = {"walk": (12, 0.25, 1.6), "run": (8, 0.425, 1.8)}   # gait: frames per hop, voxels per frame (a hop covers frames x speed), hop height in voxels
 WINDOWS = {3: ((120, 450),), 6: ((0, 260), (420, 576))}   # house index -> frames in which its first window is lit
 
 
@@ -154,20 +153,26 @@ def build():
             ANIM["tram"].append(put(f"tram_door{k}", d, to, "tram", pivot=to, clip=CLIP))
     ANIM["leaves"] = [put(f"tram_leaf{k}", lf, to, "tram", pivot=to, clip=CLIP) for k, lf in enumerate(t["leaves"])]
 
-    # people: one waits on the platform beyond the tram's nose and boards; another stands by. The two who get off and the one who
-    # walks in at the end are walkers (kit.walker): one object per facing and leg pose, swapped by animate()
-    pB = kit.person("coat_mus", "pants_t", "hair_b", "skin3", extra="bag")
-    put("person_b", pB, (55, 14, 2), "people")
+    # people: rigid voxel figures (no limbs that move), one object per facing; animate() hops them along their paths. "b" sits on the bench
+    # the whole loop; "p1" and "p2" get off and leave to the right behind the lodge; "w" hurries in from behind the lodge and boards
     ANIM["walkers"] = {}
-    for nm, spec in (("p1", ("coat_red", "pants_b", "hair_y", "skin2", "pack", False)),
-                     ("p2", ("shirt_w", "skirt", "hair_k", "skin3", "scarf", False)),
-                     ("w", ("coat_navy", "pants_d", "hair_k", "skin1", "hat", True))):
+    for nm, spec, facings in (("b", ("coat_mus", "pants_t", "hair_b", "skin3", "bag", False), ("+y",)),
+                              ("p1", ("coat_red", "pants_b", "hair_y", "skin2", "pack", False), ("+y", "-x", "-y", "+x")),
+                              ("p2", ("shirt_w", "skirt", "hair_k", "skin3", "scarf", False), ("+y", "-x", "-y", "+x")),
+                              ("w", ("coat_navy", "pants_d", "hair_k", "skin1", "hat", True), ("+y", "-x", "-y", "+x"))):
         ANIM["walkers"][nm] = {}
-        for fc in ("+y", "-x", "-y", "+x"):
-            for pose in ("stand", "wa", "wb"):
-                if pose != "stand" or fc == "+y":
-                    g = kit.walker(spec[0], spec[1], spec[2], spec[3], pose, spec[4], spec[5], fc)
-                    ANIM["walkers"][nm][(fc, pose)] = put(f"{nm}_{fc}_{pose}", g, (0, 0, 0), "people", pivot=(3, 3, 0), clip=CLIP, emit=False)
+        for fc in facings:
+            g = kit.walker(spec[0], spec[1], spec[2], spec[3], "stand", spec[4], spec[5], fc)
+            ANIM["walkers"][nm][fc] = put(f"{nm}_{fc}", g, (0, 0, 0), "people", pivot=(3, 3, 0), clip=CLIP, emit=False)
+
+    # covers at the block's ends: the tram comes out of a tunnel mouth at the left (the stone arch faces +x, toward the camera) and
+    # goes behind a rock outcrop at the right; the two who get off, and the one who hurries in, pass behind the lodge at the platform's end
+    put("cover_tunnel", kit.rock_mass(12, 12, 23, hole=[(0, 16, 1, 10), (16, 18, 2, 9), (18, 21, 3, 8)], seed=7), (0, 18, 0), "ground", jitter=0.035)
+    put("cover_rock", kit.rock_mass(2, 11, 23, seed=11, profile=lambda x, y: 23 - (4, 2, 1, 0)[min(y, 10 - y, 3)] - (x == 0 and y % 3 == 0)),
+        (68, 19, 0), "ground", jitter=0.035)
+    put("cover_lodge", kit.hut(), (66, 3, 0), "houses")
+    put("cover_bush1", kit.bush(6, 5, 3, 31), (3, 22, 23), "tree")
+    put("cover_bush2", kit.bush(4, 7, 3, 32), (67, 21, 22), "tree")
 
     # lamps, signals, poles, wires
     for i, (x, y, z) in enumerate([(12, 13, 2), (57, 13, 2), (36, 5, 0)] + [(39, TER[i][0] + 3, TER[i][2]) for i in range(3)]):
@@ -297,12 +302,12 @@ def build():
     put("bench", kit.bench(6).rot90(2), (TX + 3, 13, 2), "props")
     put("vending", kit.vending(), (8, 12, 2), "props", jitter=0.03)
     put("postbox", kit.post_box(), (23, 5, 0), "props")
-    put("bin", kit.bin_(), (50, 15, 2), "props")
+    put("bin", kit.bin_(), (26, 16, 2), "props")
     put("stopsign", kit.stop_sign(), (7, 16, 2), "props")
     put("crates", kit.crates(), (40, 8, 0), "props")
     put("pots", kit.pots(3), (12, 3, 0), "props")
     put("pots2", kit.pots(2, 5), (48, 6, 0), "props")
-    put("cat", kit.cat(), (TX + 25, 16, 2), "props")
+    put("cat", kit.cat(), (12, 16, 2), "props")
 
     # blossom petals: the particle part, two swarms from the two cherry trees
     ANIM["swarms"] = [particles.swarm("blossom", 22, (5, 36, 18, 19, 46, 28), PAL, seed=1, voxel=V, bounds=(0, SX, 0, SY), name="petalA"),
@@ -565,7 +570,7 @@ def door_step(f):
 
 
 def edge(x_world):
-    return smooth((x_world / V + 4) / 8) * smooth((SX + 4 - x_world / V) / 8)
+    return smooth((x_world / V + 4) / 8) * smooth((SX - 2 - x_world / V) / 8)     # the tram's lights fade out before the rock outcrop at the right end swallows it
 
 
 def blink(f):
@@ -577,53 +582,60 @@ def blink(f):
     return False, False
 
 
-def path_state(pts, t0, f, lane_z):
-    """A walker's state along a polyline [(x, y), ...] starting at frame t0: (x, y, facing, pose) or None before it starts / after the end.
-    Positions update every 2 frames; the leg pose alternates every LEG frames."""
-    if f < t0:
-        return None
-    g = (f - t0) // 2 * 2
-    dist = g * WALK
+def pt_on(pts, dist):
+    """(x, y, facing) at distance dist along the polyline [(x, y), ...]; the last point beyond its end."""
     for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
         seg = abs(x1 - x0) + abs(y1 - y0)
         dx, dy = (x1 > x0) - (x1 < x0), (y1 > y0) - (y1 < y0)
         fc = {(0, 1): "+y", (-1, 0): "-x", (0, -1): "-y", (1, 0): "+x"}[(dx, dy)]
         if dist <= seg:
-            x, y = x0 + dx * dist, y0 + dy * dist
-            return x, y, fc, ("wa", "wb")[((f - t0) // LEG) % 2]
+            return x0 + dx * dist, y0 + dy * dist, fc
         dist -= seg
-    return None
+    return pts[-1][0], pts[-1][1], fc
 
 
 def person_z(x, y):
     if y >= 19:
-        return 3
-    return 2 if 6 <= x < 58 else 0
+        return 3                                  # the tram's floor
+    return 2 if 6 <= x < 58 else 0                # the platform, else the ground and the road
 
 
-P_START, P2_START, W_START, NEW_START = 172, 186, 176, 440
-PATH_P = [(DOOR_X, 24), (DOOR_X, 12), (76, 12)]
-PATH_W = [(54, 14), (DOOR_X, 14), (DOOR_X, 24)]
-PATH_NEW = [(76, 12), (54, 12), (54, 14)]
+def hop_state(pts, t0, f, gait):
+    """A figure hopping along a polyline from frame t0: (x, y, facing, z, (sx, sy, sz)), or None before it starts or after its end.
+    A hop is one cycle of the gait's frames: the figure moves while it is in the air (eased, so it rests where it lands), rises and falls
+    on a parabola, and is squashed a little on the frames it touches the ground. The ground height under the take-off and the landing
+    point are blended over the hop, so the step at the door sill and at the platform's edge is a hop onto the new height."""
+    if f < t0:
+        return None
+    n, sp, H = HOP[gait]
+    stride = sp * n
+    total = sum(abs(x1 - x0) + abs(y1 - y0) for (x0, y0), (x1, y1) in zip(pts, pts[1:]))
+    k, r = divmod(f - t0, n)
+    u = r / n
+    d = stride * (k + smooth(u))
+    if d > total:
+        return None
+    x, y, fc = pt_on(pts, d)
+    za = person_z(*pt_on(pts, stride * k)[:2])
+    zb = person_z(*pt_on(pts, stride * (k + 1))[:2])
+    z = za + (zb - za) * smooth(u) + H * 4 * u * (1 - u)
+    q = max(0.0, 1 - 6 * min(u, 1 - u))
+    return x, y, fc, z, (1 + 0.1 * q, 1 + 0.1 * q, 1 - 0.22 * q)
+
+
+P_START, P2_START, W_START = 172, 186, 192
+PATH_P = [(DOOR_X, 24), (DOOR_X, 12.2), (74, 12.2)]       # off the tram, onto the platform, along its front to the right, behind the lodge
+PATH_W = [(69.5, 15.6), (DOOR_X, 15.6), (DOOR_X, 24)]     # out from behind the lodge along the platform's back, up into the doorway
+BENCH = (20, 15, 3)                                       # "b" sits here: the bench's seat is at z 4..5, the figure's legs sink into it
 
 
 def walkers_state(f):
-    st = {}
-    st["p1"] = path_state(PATH_P, P_START, f, person_z)
-    st["p2"] = path_state(PATH_P, P2_START, f, person_z)
-    w = None
-    if f >= NEW_START:
-        w = path_state(PATH_NEW, NEW_START, f, person_z)
-        if w is None:
-            w = (54, 14, "+y", "stand")
-        elif w[3] != "stand" and (w[0], w[1]) == (54, 14):
-            w = (54, 14, "+y", "stand")
-    elif f < W_START:
-        w = (54, 14, "+y", "stand")
-    else:
-        w = path_state(PATH_W, W_START, f, person_z)
-        if w is not None and w[1] >= 23.5:
-            w = None                                          # inside the tram
+    st = {"b": (*BENCH[:2], "+y", BENCH[2], (1.0, 1.0, 1.0 + 0.03 * math.sin(2 * math.pi * f / 96)))}
+    st["p1"] = hop_state(PATH_P, P_START, f, "walk")
+    st["p2"] = hop_state(PATH_P, P2_START, f, "walk")
+    w = hop_state(PATH_W, W_START, f, "run")
+    if w is not None and w[1] >= 23.5:
+        w = None                                              # inside the tram
     st["w"] = w
     return st
 
@@ -645,20 +657,20 @@ def animate(f):
         x = xr * V + rel
         ob.location.x = x
         ob.data.energy = 0.0 if hidden else base * edge(x)
-    # walkers
+    # people
     st = walkers_state(f)
     for nm, poses in ANIM["walkers"].items():
-        s = st[nm]
-        for key, ob in poses.items():
+        for ob in poses.values():
             show(ob, False)
-        if s is None:
+        sp = st[nm]
+        if sp is None:
             continue
-        x, y, fc, pose = s
-        if x - 2 >= SX or (nm != "w" and x > SX + 3):
+        x, y, fc, z, scl = sp
+        if x - 2 >= SX:
             continue
-        ob = poses[(fc, pose)]
-        show(ob, True)
-        ob.location = (x * V, y * V, person_z(x, y) * V)
+        ob = poses[fc]
+        ob.scale = scl
+        ob.location = (x * V, y * V, z * V)
     # crossing lamps
     a, b = blink(f)
     for on, off, j, lname in ANIM["lamps"]:
