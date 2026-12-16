@@ -196,6 +196,7 @@ v3의 룩과 연출을 ③ 애니메이션 + ④ ASCII 구조로 옮겼다. 비�
 ## 의존성
 
 - Python venv(`.venv/`, gitignore): `numpy`, `Pillow`, `onnxruntime`(1.32.0).
+- SVG 렌더: `resvg-py`(0.5.0, MIT, 안의 resvg는 MPL-2.0). `svg/`의 붕어 연못 장면이 쓴다.
 - 깊이 모델 파일: `models/depth-anything-v2-small-fp16.onnx`(gitignore, 49.6MB, sha256 `2df6223f206b5164e21f664ace61dabeb9bb6a49b8b5a3e00510b4807d0f5b04`). 받는 곳: `https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_fp16.onnx`.
 - 깊이 추정: Depth Anything V2 **Small**만 쓴다. GitHub README 원문: "Depth-Anything-V2-Small model is under the Apache-2.0 license. Depth-Anything-V2-Base/Large/Giant models are under the CC-BY-NC-4.0 license." 수익 채널이므로 Base 이상은 쓰지 않는다. ONNX는 `onnx-community/depth-anything-v2-small`(apache-2.0).
 - 이미지 생성: OpenAI, 키는 저장소 루트 `.env`의 `OPENAI_API_KEY`. 배경 플레이트는 `gpt-image-2`, **투명 배경 중심인자는 `gpt-image-2.6-flare`**다. 2026-12-10 실측: `gpt-image-2`는 `background: transparent`를 400으로 거절("Transparent background is not supported for this model."), `gpt-image-1`은 계정에 없음, `gpt-image-2.6-sunburst`는 요청을 받지만 배경까지 그리고 알파를 196~250으로 고르게 깔아 쓸 수 없음, `gpt-image-2.6-flare`는 배경 알파 0·대상 알파 253으로 실제 투명. 실존 인물·브랜드·장소는 생성하지 않고, YouTube 게시 때 AI 생성 표시를 확인한다.
