@@ -2,11 +2,12 @@
 neighbour, the code panel (encode.CodePanel, the preset's panel config) under it.
 
 python pixel.py <render.png> --out <png> --ids <I.png> [--scene <json>] [--palette <png>] [--scale 3] [--frames 4]
-python pixel.py --seq <frames dir> --ids-dir <passes dir> --out <mp4> [--scene <json>] [--palette <png>] [--fps 24]
+python pixel.py --seq <frames dir> --ids-dir <passes dir> --out <mp4> [--scene <json>] [--palette <png>] [--fps 24] [--audio <wav>]
 
 The video mode takes a folder of Blender frames (0001.png ...) and their object-index passes (I0001.png ...), grades each frame
 with look() as above, puts them at an integer scale of the 1080 px width (1 for a 1080x1440 voxel render, the S2 output) and the code panel
-under them (CodePanel(...).render(i) over the loop, as make.py does), and writes an mp4 through encode.writer.
+under them (CodePanel(...).render(i) over the loop, as make.py does), and writes an mp4 through encode.writer. If the scene file has a
+"panel" section the panel shows the scene's own code with the live line instead (encode.SceneCodePanel); --audio muxes a wav (AAC) into the mp4.
 
 The render is made at the pixel size directly (blender/tram_stop.py at 360 px wide, a 2:1 camera on which a voxel's
 horizontal edge spans exactly 2 px, the narrowest pixel filter) and nothing is resampled but by the integer scale.
@@ -61,9 +62,10 @@ def video(a):
     if not files:
         raise SystemExit(f"no frames in {seq}")
     n = len(files)
-    g = GRADE
+    g, spec = GRADE, {}
     if a.scene:
-        g = tuple(json.loads(pathlib.Path(a.scene).read_text()).get("pixel", {}).get("grade", GRADE))
+        spec = json.loads(pathlib.Path(a.scene).read_text())
+        g = tuple(spec.get("pixel", {}).get("grade", GRADE))
     pal = None
     if a.palette:
         pal = np.unique(np.asarray(Image.open(a.palette).convert("RGB")).reshape(-1, 3), axis=0)
@@ -71,10 +73,15 @@ def video(a):
     first = np.asarray(Image.open(files[0]).convert("RGB"))
     scale = W // first.shape[1]
     ph = first.shape[0] * scale
-    panel = CodePanel(W, H - ph, preset["panel"], n)
+    if "panel" in spec:
+        from encode import SceneCodePanel
+        panel = SceneCodePanel(W, H - ph, spec["panel"], n)
+    else:
+        panel = CodePanel(W, H - ph, preset["panel"], n)
     out = pathlib.Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    ff = writer(out, W, H, a.fps)
+    silent = out.with_name(out.stem + "-silent.mp4") if a.audio else out
+    ff = writer(silent, W, H, a.fps)
     for i, fn in enumerate(files):
         img = np.asarray(Image.open(fn).convert("RGB"))
         ids = np.asarray(Image.open(ids_dir / f"I{fn.stem}.png")).astype(np.int64)
@@ -89,6 +96,12 @@ def video(a):
     ff.stdin.close()
     if ff.wait():
         sys.exit(f"ffmpeg failed (exit {ff.returncode}): {out}")
+    if a.audio:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(silent), "-i", a.audio, "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+                            "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", str(out)])
+        if r.returncode:
+            sys.exit(f"ffmpeg mux failed (exit {r.returncode}): {out}")
+        silent.unlink()
     print(f"{n} frames, grade {g}, {'palette ' + str(len(pal)) if pal is not None else 'no palette'}, {out}")
 
 
@@ -102,6 +115,7 @@ def main():
     p.add_argument("--fps", type=int, default=24)
     p.add_argument("--scene")
     p.add_argument("--palette")
+    p.add_argument("--audio")
     p.add_argument("--scale", type=int, default=3)
     p.add_argument("--frames", type=int, default=4)
     p.add_argument("--preset", default="default")

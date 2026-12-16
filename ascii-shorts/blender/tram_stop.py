@@ -697,7 +697,43 @@ def on_frame(scene, *_):
     animate(scene.frame_current - 1)
 
 
+def timeline():
+    """The events of the loop and the tram's speed, read from the functions and constants that pose the animation (frames 0-based, end
+    exclusive). `period` is given for events that repeat (the crossing lamps flip every BLINK_HALF frames). Both the code panel
+    (encode.SceneCodePanel) and the sound (sound.py) read this."""
+    ev = []
+    def add(name, a, b, period=None):
+        ev.append({"name": name, "start": int(a), "end": int(b), **({"period": int(period)} if period else {})})
+    add("blink_in", BLINK[0][0], BLINK[0][1], BLINK_HALF)
+    add("tram_arrive", *ARRIVE)
+    ch = [f for f in range(1, FRAMES) if door_step(f) != door_step(f - 1)]
+    add("door_open", min(c for c in ch if c < DOOR_CLOSE), max(c for c in ch if c < DOOR_CLOSE) + 1)
+    seen = {}
+    for f in range(FRAMES):
+        for nm, sp in walkers_state(f).items():
+            if nm != "b" and sp is not None:
+                seen.setdefault(nm, [f, f])[1] = f
+    for nm in ("p1", "p2", "w"):
+        add("walk_" + nm, seen[nm][0], seen[nm][1] + 1)
+    add("door_close", min(c for c in ch if c >= DOOR_CLOSE), max(c for c in ch if c >= DOOR_CLOSE) + 1)
+    add("tram_depart", *DEPART)
+    add("blink_out", BLINK[1][0], BLINK[1][1], BLINK_HALF)
+    for house, spans in WINDOWS.items():
+        for a, b in spans:
+            add(f"window_{house}", a, b)
+    ev.sort(key=lambda e: (e["start"], e["name"]))
+    xs = [tram_x(f) for f in range(FRAMES + 1)]
+    return {"fps": FPS, "frames": FRAMES, "events": ev, "tram_x": xs[:-1],
+            "tram_speed": [round(xs[f + 1] - xs[f], 6) for f in range(FRAMES)]}
+
+
 def main():
+    if "--timeline" in sys.argv:                  # the events and the tram's speed as json; nothing is built or rendered
+        import json
+        i = sys.argv.index("--timeline")
+        with open(sys.argv[i + 1], "w") as fh:
+            json.dump(timeline(), fh, indent=1)
+        return
     a = args()
     sc = build()
     sc.cycles.seed = 0                            # the same noise pattern every frame, so still surfaces do not shimmer after denoising
