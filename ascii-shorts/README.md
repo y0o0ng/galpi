@@ -162,6 +162,19 @@ v3의 룩과 연출을 ③ 애니메이션 + ④ ASCII 구조로 옮겼다. 비�
 - **형광 줄기 (외부 리뷰, 2026-12-15 고침)**: 밝은 초록 + 발광 0.18 줄기가 아스키에서 `X B $` 연두 기둥이 됐다. 탁한 초록(0.12, 0.26, 0.08) + 발광 0.04로 내리자 가는 `|` 두 줄로 그려진다(잎자루도 발광 0.03).
 - **핀 꽃 모양의 점 돔 (외부 리뷰, 2026-12-15 고침, 렌더러)**: 영상에서만 봉오리 둘레에 활짝 핀 꽃 모양의 희미한 점이 남았다. 글자 기억은 밝기가 `hold`(0.05)보다 덜 움직이면 글자를 붙드는데, 어두운 꽃잎 칸이 검정이 되는 걸음은 그보다 작아 점이 영원히 남았고, 이음매 예열이 이를 첫 프레임까지 옮겼다(정지 그림은 기억이 없어 깨끗하다; 압축 잡음은 무손실 클립으로 확인해 원인이 아니었다). 새 그림이 빈칸인 칸은 기억을 쓰지 않는다(`ascii.py` `choose`, 재현 테스트 `GlyphMemory`). 다른 장면 120프레임 비교: 바뀐 칸 0.06%(`koi-pond`)~3.0%(`aurora-night`), 대부분 빈칸이 되고(74~100%) 나머지는 그 뒤 기억이 그림 기준으로 다시 잡힌 연쇄다. 오로라가 지나간 밤하늘의 점 흔적이 사라진다. 연꽃 이음매 0.30(중앙값 0.64).
 
+## 복셀 디오라마 (2026-12-16, `tram-stop`)
+
+레퍼런스(역 영상·pixelcore·ASCII Diorama, `~/다운로드/12.16`)를 보고 연 갈래다. 이미지 하나를 렌더러에 넣는 대신 **장면을 블렌더 코드로 짓고**(복셀 부품 상자), 사건이 있는 이음매 없는 반복 영상을 낸다. 규칙과 근거는 `AESTHETICS.md`가 정본이다.
+
+- **확정본(주인 2026-12-16, "만족스러워")**: `out/tram-stop-v1.mp4`(24초, 576프레임, 1080×1920, 효과음 포함). 다시 만드는 순서:
+  1. `blender -b -P blender/tram_stop.py -- --out work/tram-stop/s2b/frames --size 1080x1440 --samples 64 --passes work/tram-stop/s2b/passes` (약 12분)
+  2. `blender -b -P blender/tram_stop.py -- --timeline work/tram-stop/timeline.json` (렌더 없음)
+  3. `python sound.py scenes/tram-stop.json --timeline work/tram-stop/timeline.json --out work/tram-stop/s3/sound.wav`
+  4. `python pixel.py --seq work/tram-stop/s2b/frames --ids-dir work/tram-stop/s2b/passes --scene scenes/tram-stop.json --audio work/tram-stop/s3/sound.wav --out out/tram-stop.mp4` (약 30초)
+- **코드**: `blender/common.py`(연꽃과 같이 쓰는 렌더 설정·패스 출력, 떼어낸 뒤 연꽃 출력 동일), `voxel.py`(격자 → 보이는 면만 메시), `kit.py`(부품), `particles.py`(바람 하나와 입자 부품, 종류 표 `KINDS`), `tram_stop.py`(장면·시간표·`--timeline`), `pixel.py`(배경과 디오라마 분리 보정, 정지 그림·영상, 픽셀아트 경로는 선택지로 남음), `sound.py`(효과음 부품, 종류 표), `encode.SceneCodePanel`(장면 코드 패널, 사건 줄 강조, `fixed`).
+- **경로에서 버린 것**: 글자 출력(복셀 하나 ≈ 글자 칸 하나라 잡탕, S1b 실험 A~D), 2:1 픽셀아트(복셀 2px라 "픽셀이 너무 작다"), 팔레트 제한. 이유는 `AESTHETICS.md` 1·3절.
+- **남은 것**: 스킬 `skills/voxel-diorama/`(`AESTHETICS.md`의 확인 규칙 + 계획표 양식 + 부품 설명서 + 검사, 금지 목록은 넣지 않는다), 이미지 → 계획표 번역, 미리보기는 반 해상도로(전체 렌더 12분). 약점: 오른쪽 바위가 돌기둥처럼 보이고, 뛰어오는 사람이 신호 기둥에 조금 가린다. mp4 이음매 0.71(블렌더 프레임 0.04, 압축 몫으로 추정, 미확인).
+
 ## 다음 작업 (2026-12-13 정리, 외부 코드 리뷰를 코드로 확인)
 
 ①(버그 수정)과 ②(블렌더 렌더 패스: HDR·법선·물체 ID, 움직임 벡터는 열지 않음)는 닫혔다. 남은 후보는 ③ "이미지만 넣으면 애니메이션"(전차 같은 복잡한 장면 포함)이다.
