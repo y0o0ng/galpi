@@ -2,6 +2,11 @@
 neighbour, the code panel (encode.CodePanel, the preset's panel config) under it.
 
 python pixel.py <render.png> --out <png> --ids <I.png> [--scene <json>] [--palette <png>] [--scale 3] [--frames 4]
+python pixel.py --seq <frames dir> --ids-dir <passes dir> --out <mp4> [--scene <json>] [--palette <png>] [--fps 24]
+
+The video mode takes a folder of Blender frames (0001.png ...) and their object-index passes (I0001.png ...), grades each frame
+with look() as above, puts them at an integer scale of the 1080 px width (1 for a 1080x1440 voxel render, the S2 output) and the code panel
+under them (CodePanel(...).render(i) over the loop, as make.py does), and writes an mp4 through encode.writer.
 
 The render is made at the pixel size directly (blender/tram_stop.py at 360 px wide, a 2:1 camera on which a voxel's
 horizontal edge spans exactly 2 px, the narrowest pixel filter) and nothing is resampled but by the integer scale.
@@ -47,17 +52,66 @@ def look(img, ids, grade_=GRADE, palette=None):
     return flat.reshape(img.shape)
 
 
+def video(a):
+    import subprocess, sys
+    from scene import load_preset
+    from encode import CodePanel, writer
+    seq, ids_dir = pathlib.Path(a.seq), pathlib.Path(a.ids_dir)
+    files = sorted(seq.glob("[0-9][0-9][0-9][0-9].png"))
+    if not files:
+        raise SystemExit(f"no frames in {seq}")
+    n = len(files)
+    g = GRADE
+    if a.scene:
+        g = tuple(json.loads(pathlib.Path(a.scene).read_text()).get("pixel", {}).get("grade", GRADE))
+    pal = None
+    if a.palette:
+        pal = np.unique(np.asarray(Image.open(a.palette).convert("RGB")).reshape(-1, 3), axis=0)
+    preset = load_preset(a.preset)
+    first = np.asarray(Image.open(files[0]).convert("RGB"))
+    scale = W // first.shape[1]
+    ph = first.shape[0] * scale
+    panel = CodePanel(W, H - ph, preset["panel"], n)
+    out = pathlib.Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    ff = writer(out, W, H, a.fps)
+    for i, fn in enumerate(files):
+        img = np.asarray(Image.open(fn).convert("RGB"))
+        ids = np.asarray(Image.open(ids_dir / f"I{fn.stem}.png")).astype(np.int64)
+        if ids.shape != img.shape[:2]:
+            raise SystemExit(f"{ids_dir}: {ids.shape} vs {img.shape[:2]}")
+        px = look(img, ids, g, pal)
+        if scale > 1:
+            px = np.repeat(np.repeat(px, scale, 0), scale, 1)
+        ff.stdin.write(np.concatenate([px, panel.render(i)]).tobytes())
+        if i % 100 == 0:
+            print(f"frame {i}/{n}", flush=True)
+    ff.stdin.close()
+    if ff.wait():
+        sys.exit(f"ffmpeg failed (exit {ff.returncode}): {out}")
+    print(f"{n} frames, grade {g}, {'palette ' + str(len(pal)) if pal is not None else 'no palette'}, {out}")
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("render")
+    p.add_argument("render", nargs="?")
     p.add_argument("--out", required=True)
-    p.add_argument("--ids", required=True)
+    p.add_argument("--ids")
+    p.add_argument("--seq")
+    p.add_argument("--ids-dir")
+    p.add_argument("--fps", type=int, default=24)
     p.add_argument("--scene")
     p.add_argument("--palette")
     p.add_argument("--scale", type=int, default=3)
     p.add_argument("--frames", type=int, default=4)
     p.add_argument("--preset", default="default")
     a = p.parse_args()
+    if a.seq:
+        if not a.ids_dir:
+            raise SystemExit("--seq needs --ids-dir")
+        return video(a)
+    if not a.render or not a.ids:
+        raise SystemExit("a still needs <render.png> and --ids")
     img = np.asarray(Image.open(a.render).convert("RGB"))
     ids = np.asarray(Image.open(a.ids)).astype(np.int64)          # 16-bit: the pixel value is the object id
     if ids.shape != img.shape[:2]:

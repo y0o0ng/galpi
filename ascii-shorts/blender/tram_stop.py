@@ -1,7 +1,9 @@
 """③ by Blender, S1b: a voxel diorama of a seaside hill town slice with a tram stop at its foot, at blue hour (a still, rendered as 3 identical frames).
 
 blender -b -P blender/tram_stop.py -- --out <dir or png> [--frame N] [--samples S] [--size WxH] [--hdr <dir>] [--passes <dir>]
-Same command line and outputs as lotus.py (display, --hdr luminance, --passes normal and object index).
+Same command line and outputs as lotus.py (display, --hdr luminance, --passes normal and object index). S2: the scene is a seamless
+576-frame loop (24 s at 24 fps); --frame N poses frame N (1-based) alone; TRAM_FRAMES="1,100,200" (environment) renders those frames as
+<out>/<frame>.png in one run. Everything moving is a pure function of the frame (animate()); the wind and the petals are blender/particles.py.
 
 One voxel is 0.1 units (0.25 m). The ground block is 70 x 74 voxels with the track along x and the hill rising along y in four terraces. The camera is
 orthographic, 30 degrees down, turned 45 degrees (2:1 pixel isometric): sx = (x + y) * 0.707, so x runs right and toward the
@@ -16,8 +18,10 @@ from common import args, render, look_at
 import kit
 from kit import PAL
 from voxel import mesh_object, Grid
+import particles
+from particles import lean
 
-FPS, FRAMES = 24, 3
+FPS, FRAMES = 24, particles.LOOP
 V = 0.1                                   # voxel size in scene units
 SX, SY, ZMIN = 70, 92, -26
 ELEV, AZ = 30.0, 45.0                     # 2:1 pixel isometric: a horizontal voxel edge steps 2 px across, 1 px up
@@ -30,7 +34,23 @@ HORIZON = 0.42                            # window y (0 bottom, 1 top) of the se
 IDS = {"ground": 1, "rails": 2, "tram": 3, "people": 4, "poles": 5, "tree": 6, "houses": 7, "props": 8, "stars": 9, "sea": 10}
 LAMP_W = 90.0
 MOON_W, FILL_W = 1.2, 0.9
+MOVERS = ("tram_", "p1_", "p2_", "w_", "petal")
 lights = []                               # (name, world position) of the lamp heads, set while building
+CLIP = (0.0, SX * V)                      # things that leave the block through its ends (tram, people) are cut off here
+ANIM = {}                                 # what animate() poses, filled while building
+LIGHTS = {}                               # point lights by name
+
+# the timeline, in frames (0-based) of the 576-frame loop
+ARRIVE = (24, 152)                        # the tram rolls in from the left end and stops, rear x from X_IN to TX
+DOOR_OPEN, DOOR_CLOSE = 164, 306          # leaf steps start here, 3 frames per voxel
+DEPART = (336, 436)                       # it accelerates out to the right until its tail has left the block
+X_IN = -37                                # rear x with the whole tram left of the block
+BLINK = ((16, 160), (328, 444))           # the crossing lamps alternate while the tram approaches and while it leaves
+BLINK_HALF = 12
+WALK = 0.25                               # a walker's speed, voxels per frame
+LEG = 6                                   # frames a leg pose is held; positions update every 2 frames (on twos)
+WINDOWS = {3: ((120, 450),), 6: ((0, 260), (420, 576))}   # house index -> frames in which its first window is lit
+
 
 
 def put(name, grid, off, kind, **kw):
@@ -50,6 +70,7 @@ LANE2 = (60, 66)                          # the crossing's own stairs, up to the
 PL = (6, 58)                              # platform x range
 ROAD = (58, 66)                           # the road over the track
 TX = 14                                   # the tram's x
+DOOR_X = TX + 18                          # the doorway's centre x (the animated door is the tram's middle one, 16..20)
 
 
 def top_map():
@@ -122,23 +143,31 @@ def build():
     put("rails", kit.rails(SX, skip=[ROAD]), (0, 20, 0), "rails")
 
     # tram (stopped at the platform, front toward +x, second door open)
-    t = kit.tram(open_door=1)
+    t = kit.tram(open_door=1, animated=True)
     to = (TX, 20, 0)
-    put("tram_body", t["body"], to, "tram", pivot=to)
-    put("tram_glass", t["glass"], to, "tram", pivot=to)
-    put("tram_under", t["under"], to, "tram", pivot=to)
-    put("tram_lights", t["light"], to, "tram", pivot=to, jitter=0)
-    put("tram_pantograph", t["pantograph"], to, "tram", pivot=to)
+    ANIM["tram"] = []
+    for nm, key, kw in (("body", "body", {}), ("glass", "glass", {}), ("under", "under", {}), ("lights", "light", {"jitter": 0}),
+                        ("pantograph", "pantograph", {})):
+        ANIM["tram"].append(put(f"tram_{nm}", t[key], to, "tram", pivot=to, clip=CLIP, **kw))
     for k, d in enumerate(t["doors"]):
-        put(f"tram_door{k}", d, to, "tram", pivot=to)
+        if d is not None:
+            ANIM["tram"].append(put(f"tram_door{k}", d, to, "tram", pivot=to, clip=CLIP))
+    ANIM["leaves"] = [put(f"tram_leaf{k}", lf, to, "tram", pivot=to, clip=CLIP) for k, lf in enumerate(t["leaves"])]
 
-    # people: two wait at the platform's far end beyond the tram's nose, one at its near end; nobody stands in front of the tram's side
-    pA = kit.person("coat_navy", "pants_d", "hair_k", "skin1", extra="hat", long_coat=True)
+    # people: one waits on the platform beyond the tram's nose and boards; another stands by. The two who get off and the one who
+    # walks in at the end are walkers (kit.walker): one object per facing and leg pose, swapped by animate()
     pB = kit.person("coat_mus", "pants_t", "hair_b", "skin3", extra="bag")
-    pC = kit.person("coat_red", "pants_b", "hair_y", "skin2", pose="step", extra="pack").rot90(2)
-    put("person_a", pA, (52, 13, 2), "people")
     put("person_b", pB, (55, 14, 2), "people")
-    put("person_c", pC, (8, 15, 2), "people")
+    ANIM["walkers"] = {}
+    for nm, spec in (("p1", ("coat_red", "pants_b", "hair_y", "skin2", "pack", False)),
+                     ("p2", ("shirt_w", "skirt", "hair_k", "skin3", "scarf", False)),
+                     ("w", ("coat_navy", "pants_d", "hair_k", "skin1", "hat", True))):
+        ANIM["walkers"][nm] = {}
+        for fc in ("+y", "-x", "-y", "+x"):
+            for pose in ("stand", "wa", "wb"):
+                if pose != "stand" or fc == "+y":
+                    g = kit.walker(spec[0], spec[1], spec[2], spec[3], pose, spec[4], spec[5], fc)
+                    ANIM["walkers"][nm][(fc, pose)] = put(f"{nm}_{fc}_{pose}", g, (0, 0, 0), "people", pivot=(3, 3, 0), clip=CLIP, emit=False)
 
     # lamps, signals, poles, wires
     for i, (x, y, z) in enumerate([(12, 13, 2), (57, 13, 2), (36, 5, 0)] + [(39, TER[i][0] + 3, TER[i][2]) for i in range(3)]):
@@ -146,9 +175,14 @@ def build():
         put(f"lamp{i}", lg, (x - 1, y - 1, z), "poles")
         lights.append((f"lamp{i}", ((x - 1 + head[0]) * V, (y - 1 + head[1]) * V, (z + head[2] - 0.5) * V)))
     for i, x in enumerate((57, 67)):
-        sg, head = kit.signal(14)
+        sg, head = kit.signal(14, lamps=False)
         put(f"signal{i}", sg, (x - 1, 15, 0), "poles")
-        lights.append((f"signal{i}", ((x - 1 + head[0]) * V, (15 + head[1]) * V, head[2] * V)))
+        for j, ly in enumerate((5, 3)):                  # the two red lamps: an unlit and a lit voxel each, swapped by animate()
+            on, off = Grid(PAL, (1, 1, 1)), Grid(PAL, (1, 1, 1))
+            on.set(0, 0, 0, "sig_red"); off.set(0, 0, 0, "sig_off")
+            ANIM.setdefault("lamps", []).append((put(f"lamp_on{i}{j}", on, (x, 15 + ly, 11), "poles", jitter=0),
+                                                 put(f"lamp_off{i}{j}", off, (x, 15 + ly, 11), "poles", jitter=0, emit=False), j, f"sig{i}{j}"))
+            lights.append((f"sig{i}{j}", ((x + 0.5) * V, (15 + ly + 0.5) * V, 11.5 * V)))
     pg, ptop = kit.pole(20)
     poles = [(6, TER[0][0] + 2, TER[0][2]), (25, TER[0][0] + 2, TER[0][2])]   # clear of the stair lane
     for i, (x, y, z) in enumerate(poles):
@@ -161,10 +195,15 @@ def build():
             put(f"wire{i}_{dx}", wg, wo, "poles", jitter=0)
 
     # cherry trees and the houses stepping up the hill
-    tr, _ = kit.cherry(seed=4, R=9, trunk_h=9)
-    put("cherry", tr, (0, TER[0][0] - 1, TER[0][2]), "tree")
-    tr2, _ = kit.cherry(seed=9, R=7, trunk_h=7)
-    put("cherry2", tr2, (SX - 24, TER[2][0] - 4, TER[2][2]), "tree")
+    ANIM["sway"] = []                                  # (object, pivot in voxels, kind, amplitude, phase position)
+    for nm, seed, R, th, off, amp in (("cherry", 4, 9, 9, (0, TER[0][0] - 1, TER[0][2]), 0.045),
+                                      ("cherry2", 9, 7, 7, (SX - 24, TER[2][0] - 4, TER[2][2]), 0.06)):
+        trunk, clumps, _, top = kit.cherry(seed=seed, R=R, trunk_h=th, split=True)
+        put(nm, trunk, off, "tree")
+        pv = (off[0] + top[0], off[1] + top[1], off[2] + top[2])
+        for i, cg in enumerate(clumps):
+            c = np.argwhere(cg.a > 0).mean(0)
+            ANIM["sway"].append((put(f"{nm}_clump{i}", cg, off, "tree", pivot=pv, emit=False), pv, "tree", amp, (off[0] + c[0], off[1] + c[1])))
     rnd = random.Random(11)
     walls = ["plaster", "wall_pk", "wall_ye", "wall_bl", "wall_mi", "wall_wh", "w_plank", "plaster2"]
     roofs = [("roof_a", "roof_b"), ("roof_r", "roof_r2"), ("roof_g", "roof_g2"), ("roof_c", "roof_b"), ("roof_r", "roof_r2")]
@@ -186,13 +225,26 @@ def build():
             two = wh >= 9
             yh = y1 - d - 1 - rnd.choice([0, 0, 1])      # against the wall of the terrace above; the front stays open
             seed = rnd.randint(1, 999)
+            hi = ANIM.setdefault("nhouses", 0)
+            ANIM["nhouses"] = hi + 1
+            panes = []
             h = kit.house(w, d, wh, rh, rnd.choice(walls), rnd.choice(roofs), seed=seed, two_floors=two,
-                          door_x=rnd.randint(2, max(2, w - 5)) if row < 2 else None, lit_p=0.62)
+                          door_x=rnd.randint(2, max(2, w - 5)) if row < 2 else None, lit_p=0.62, toggle=0 if hi in WINDOWS else None, panes=panes)
             put(f"house{row}_{x}", h, (x, yh - 1, z), "houses")
+            for pn in panes:                                   # a window that switches: a lit and an unlit pane, one rendered at a time
+                dims = (pn[3] - pn[0], pn[4] - pn[1], pn[5] - pn[2])
+                po = (x + pn[0], yh - 1 + pn[1], z + pn[2])
+                lit, dark = Grid(PAL, dims), Grid(PAL, dims)
+                lit.box(0, 0, 0, *dims, "win"); dark.box(0, 0, 0, *dims, "win_off")
+                ANIM["windows"] = ANIM.get("windows", []) + [(put(f"winlit{hi}", lit, po, "houses", jitter=0), put(f"windark{hi}", dark, po, "houses", jitter=0, emit=False), WINDOWS[hi])]
             used.append((x - 1, x + w + 1))
             if two and balconies < 4 and row > 0 and rnd.random() < 0.6:
                 balconies += 1
-                put(f"balcony{row}_{x}", kit.balcony(7, True, seed), (x + 1 + (w - 7) // 2, yh - 2, z + wh - 5), "houses")
+                bg, bc = kit.balcony(7, True, seed, split=True)
+                bo = (x + 1 + (w - 7) // 2, yh - 2, z + wh - 5)
+                put(f"balcony{row}_{x}", bg, bo, "houses")
+                ANIM["sway"].append((put(f"bcloth{row}_{x}", bc, bo, "houses", pivot=(bo[0] + 3.5, bo[1], bo[2] + 4), emit=False),
+                                     (bo[0] + 3.5, bo[1], bo[2] + 4), "cloth", 0.30, (bo[0] + 3.5, bo[1])))
             x += w + rnd.choice([0, 1])
         for k, bx in enumerate(range(2, SX - 8, 9)):             # the open strip in front of the houses: trees, washing, beds
             if row == 0 and bx < 24 or row == 2 and bx >= SX - 24 or row == 3 and bx < 15:
@@ -201,9 +253,15 @@ def build():
                 continue
             kind = (k + row) % 3
             if kind == 0:
-                put(f"tree{row}_{bx}", kit.bush(6, 6, 5 + k % 3, 40 + k + row * 9), (bx, y0 + PATH + 1 + k % 2, z), "tree")
+                by = y0 + PATH + 1 + k % 2
+                ANIM["sway"].append((put(f"tree{row}_{bx}", kit.bush(6, 6, 5 + k % 3, 40 + k + row * 9), (bx, by, z), "tree", pivot=(bx + 3, by + 3, z), emit=False),
+                                     (bx + 3, by + 3, z), "tree", 0.07, (bx + 3, by + 3)))
             elif kind == 1:
-                put(f"laundry{row}_{bx}", kit.laundry(7, 70 + k + row), (bx, y0 + PATH + 2, z), "props")
+                ly = y0 + PATH + 2
+                lg, cg = kit.laundry(7, 70 + k + row, split=True)
+                put(f"laundry{row}_{bx}", lg, (bx, ly, z), "props")
+                ANIM["sway"].append((put(f"cloth{row}_{bx}", cg, (bx, ly, z), "props", pivot=(bx + 3.5, ly, z + 5), emit=False),
+                                     (bx + 3.5, ly, z + 5), "cloth", 0.35, (bx + 3.5, ly)))
             else:
                 put(f"bed{row}_{bx}", kit.planter(6, 3, 80 + k + row), (bx, y0 + PATH + 2, z), "props")
         for bx in (4, 18, 44, 52):                           # hedges between the path and the houses
@@ -244,7 +302,11 @@ def build():
     put("crates", kit.crates(), (40, 8, 0), "props")
     put("pots", kit.pots(3), (12, 3, 0), "props")
     put("pots2", kit.pots(2, 5), (48, 6, 0), "props")
-    put("cat", kit.cat(), (TX + 25, 14, 2), "props")
+    put("cat", kit.cat(), (TX + 25, 16, 2), "props")
+
+    # blossom petals: the particle part, two swarms from the two cherry trees
+    ANIM["swarms"] = [particles.swarm("blossom", 22, (5, 36, 18, 19, 46, 28), PAL, seed=1, voxel=V, bounds=(0, SX, 0, SY), name="petalA"),
+                      particles.swarm("blossom", 18, (52, 64, 31, 61, 72, 40), PAL, seed=2, voxel=V, bounds=(0, SX, 0, SY), name="petalB")]
 
     center_target()
     cam_setup(sc)
@@ -267,6 +329,8 @@ def screen_extent():
     d, fwd, right, up = cam_basis()
     pts = []
     for ob in bpy.data.objects:
+        if ob.name.startswith(MOVERS) or not hasattr(ob.data, "vertices"):
+            continue                                      # what moves (and may sit off the block) does not frame the camera
         n = len(ob.data.vertices)
         co = np.empty(n * 3, np.float32); ob.data.vertices.foreach_get("co", co)
         m = np.array(ob.matrix_world, np.float64)
@@ -433,6 +497,8 @@ def point(sc, name, pos, watts, color, size=0.05):
     l.energy, l.color, l.shadow_soft_size = watts, color, size
     ob = bpy.data.objects.new(name, l); ob.location = pos
     sc.collection.objects.link(ob)
+    LIGHTS[name] = ob
+    return ob
 
 
 def lighting(sc):
@@ -449,21 +515,195 @@ def lighting(sc):
         look_at(ob, T)
     for name, pos in lights:
         lamp = "lamp" in name
-        point(sc, name, pos, LAMP_W if lamp else 8.0, (1.0, 0.72, 0.42) if lamp else (1.0, 0.2, 0.1), 0.04)
+        point(sc, name, pos, LAMP_W if lamp else 0.0, (1.0, 0.72, 0.42) if lamp else (1.0, 0.2, 0.1), 0.04)   # signal lamps: animate() sets them
     # the vending machine, the tram's windows, door and headlight, and the lit houses light their surroundings
     point(sc, "vending_glow", (0.95, 1.25, 0.55), 10.0, (0.7, 0.85, 1.0))
-    point(sc, "headlight", ((TX + 36) * V + 0.3, 2.35, 0.55), 14.0, (1.0, 0.9, 0.7))
+    ANIM["tram_lights"] = [(point(sc, "headlight", ((TX + 36) * V + 0.3, 2.35, 0.55), 14.0, (1.0, 0.9, 0.7)), 36 * V + 0.3, 14.0)]
     for i, dx in enumerate((8, 20, 31)):
-        point(sc, f"tram_glow{i}", ((TX + dx) * V, 1.65, 0.7), 9.0 if i == 1 else 6.0, (1.0, 0.72, 0.38))
+        ANIM["tram_lights"].append((point(sc, f"tram_glow{i}", ((TX + dx) * V, 1.65, 0.7), 9.0 if i == 1 else 6.0, (1.0, 0.72, 0.38)),
+                                    dx * V, 9.0 if i == 1 else 6.0))
     for row, (y0, y1, z) in enumerate(TER):
         for i, x in enumerate((14, 50)):
             point(sc, f"house_glow{row}{i}", (x * V, (y0 + 2) * V, (z + 5) * V), 7.0, (1.0, 0.72, 0.42))
 
 
-if __name__ == "__main__":
+# ------------------------------------------------------------------ motion: everything below is a pure function of the frame
+
+def show(ob, on):
+    """Shown or not without hide_render: toggling visibility changes the renderer's sampling pattern for the whole frame (the noise
+    jumps, seen as a flash of shimmer on every still surface), so a part that is off is scaled to nothing instead."""
+    ob.scale = (1.0, 1.0, 1.0) if on else (1e-5, 1e-5, 1e-5)
+
+
+def smooth(u):
+    u = min(1.0, max(0.0, u))
+    return u * u * (3 - 2 * u)
+
+
+def tram_x(f):
+    """Rear x of the tram: in from the left decelerating, still, out to the right accelerating (voxels)."""
+    if f < ARRIVE[0]:
+        return X_IN
+    if f < ARRIVE[1]:
+        u = (f - ARRIVE[0]) / (ARRIVE[1] - ARRIVE[0])
+        return X_IN + (TX - X_IN) * (1 - (1 - u) ** 2)
+    if f < DEPART[0]:
+        return TX
+    u = min(1.0, (f - DEPART[0]) / (DEPART[1] - DEPART[0]))
+    return TX + (SX - TX) * u * u
+
+
+def door_step(f):
+    """(dy, dx): the leaves step out of the wall (1 voxel), then slide 2 voxels apart, 3 frames a step; closing is the reverse."""
+    def seq(t):
+        return min(3, max(0, int(t // 3) + 1)) if t >= 0 else 0         # 0 closed .. 3 fully open
+    o = seq(f - DOOR_OPEN)
+    c = seq(f - DOOR_CLOSE)
+    n = o - c if f >= DOOR_CLOSE else o
+    n = max(0, n)
+    return (-1 if n > 0 else 0), max(0, n - 1)
+
+
+def edge(x_world):
+    return smooth((x_world / V + 4) / 8) * smooth((SX + 4 - x_world / V) / 8)
+
+
+def blink(f):
+    """(lamp A lit, lamp B lit): the two lamps alternate while the tram approaches and leaves."""
+    for a, b in BLINK:
+        if a <= f < b:
+            ph = ((f - a) // BLINK_HALF) % 2
+            return ph == 0, ph == 1
+    return False, False
+
+
+def path_state(pts, t0, f, lane_z):
+    """A walker's state along a polyline [(x, y), ...] starting at frame t0: (x, y, facing, pose) or None before it starts / after the end.
+    Positions update every 2 frames; the leg pose alternates every LEG frames."""
+    if f < t0:
+        return None
+    g = (f - t0) // 2 * 2
+    dist = g * WALK
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        seg = abs(x1 - x0) + abs(y1 - y0)
+        dx, dy = (x1 > x0) - (x1 < x0), (y1 > y0) - (y1 < y0)
+        fc = {(0, 1): "+y", (-1, 0): "-x", (0, -1): "-y", (1, 0): "+x"}[(dx, dy)]
+        if dist <= seg:
+            x, y = x0 + dx * dist, y0 + dy * dist
+            return x, y, fc, ("wa", "wb")[((f - t0) // LEG) % 2]
+        dist -= seg
+    return None
+
+
+def person_z(x, y):
+    if y >= 19:
+        return 3
+    return 2 if 6 <= x < 58 else 0
+
+
+P_START, P2_START, W_START, NEW_START = 172, 186, 176, 440
+PATH_P = [(DOOR_X, 24), (DOOR_X, 12), (76, 12)]
+PATH_W = [(54, 14), (DOOR_X, 14), (DOOR_X, 24)]
+PATH_NEW = [(76, 12), (54, 12), (54, 14)]
+
+
+def walkers_state(f):
+    st = {}
+    st["p1"] = path_state(PATH_P, P_START, f, person_z)
+    st["p2"] = path_state(PATH_P, P2_START, f, person_z)
+    w = None
+    if f >= NEW_START:
+        w = path_state(PATH_NEW, NEW_START, f, person_z)
+        if w is None:
+            w = (54, 14, "+y", "stand")
+        elif w[3] != "stand" and (w[0], w[1]) == (54, 14):
+            w = (54, 14, "+y", "stand")
+    elif f < W_START:
+        w = (54, 14, "+y", "stand")
+    else:
+        w = path_state(PATH_W, W_START, f, person_z)
+        if w is not None and w[1] >= 23.5:
+            w = None                                          # inside the tram
+    st["w"] = w
+    return st
+
+
+def animate(f):
+    """Pose the whole scene at frame f (0-based)."""
+    xr = tram_x(f)
+    hidden = xr <= -36 or xr >= SX
+    if hidden:
+        xr = X_IN                                 # parked in the same place at both ends of the loop (its glowing faces are in the light tree even when scaled away)
+    for ob in ANIM["tram"]:
+        show(ob, not hidden)
+        ob.location.x = xr * V
+    dy, dx = door_step(f)
+    for k, ob in enumerate(ANIM["leaves"]):
+        show(ob, not hidden)
+        ob.location = ((xr + (-dx if k == 0 else dx)) * V, (20 + dy) * V, 0)
+    for ob, rel, base in ANIM["tram_lights"]:
+        x = xr * V + rel
+        ob.location.x = x
+        ob.data.energy = 0.0 if hidden else base * edge(x)
+    # walkers
+    st = walkers_state(f)
+    for nm, poses in ANIM["walkers"].items():
+        s = st[nm]
+        for key, ob in poses.items():
+            show(ob, False)
+        if s is None:
+            continue
+        x, y, fc, pose = s
+        if x - 2 >= SX or (nm != "w" and x > SX + 3):
+            continue
+        ob = poses[(fc, pose)]
+        show(ob, True)
+        ob.location = (x * V, y * V, person_z(x, y) * V)
+    # crossing lamps
+    a, b = blink(f)
+    for on, off, j, lname in ANIM["lamps"]:
+        lit = a if j == 0 else b
+        show(on, lit); show(off, not lit)
+        LIGHTS[lname].data.energy = 5.0 if lit else 0.0
+    # windows
+    for lit, dark, spans in ANIM.get("windows", []):
+        on = any(a0 <= f < a1 for a0, a1 in spans)
+        show(lit, on); show(dark, not on)
+    # the one wind: trees lean, washing swings, petals drift
+    for ob, pv, kind, amp, (px, py) in ANIM["sway"]:
+        L = lean(f, px, py)
+        gx, gy = particles.WIND_DIR
+        if kind == "tree":
+            ob.rotation_euler = (-amp * L * gy, amp * L * gx, 0.0)
+        else:
+            ob.rotation_euler = (amp * L, -0.3 * amp * L, 0.0)
+    for sw in ANIM["swarms"]:
+        sw.update(f)
+
+
+def on_frame(scene, *_):
+    animate(scene.frame_current - 1)
+
+
+def main():
     a = args()
     sc = build()
-    if int(a.size.split("x")[0]) == PX_W:         # pixel-art size: the narrowest pixel filter, so a voxel edge is one hard pixel step
-        render(sc, a, filter_width=0.01)
+    sc.cycles.seed = 0                            # the same noise pattern every frame, so still surfaces do not shimmer after denoising
+    sc.cycles.use_animated_seed = False
+    bpy.app.handlers.frame_change_pre.append(on_frame)
+    animate(0)                                    # an animation render does not fire the handler for its first frame
+    pix = int(a.size.split("x")[0]) == PX_W       # pixel-art size: the narrowest pixel filter, so a voxel edge is one hard pixel step
+    kw = {"filter_width": 0.01} if pix else {}
+    frames = os.environ.get("TRAM_FRAMES")
+    if frames:
+        import copy
+        for fr in frames.split(","):
+            b = copy.copy(a)
+            b.frame, b.out = int(fr), os.path.join(a.out, f"{int(fr):04d}.png")
+            render(sc, b, **kw)
     else:
-        render(sc, a)
+        render(sc, a, **kw)
+
+
+if __name__ == "__main__":
+    main()

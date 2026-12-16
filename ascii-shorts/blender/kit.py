@@ -24,7 +24,7 @@ PAL = Pal({
     "t_red": ("#e03a2c", 3.0), "t_door": "#06893f", "t_door_glass": ("#ff9020", 1.8), "t_pan": "#35363c",
     # furniture / props
     "iron": "#34363c", "iron2": "#4a4d55", "lamp": ("#ffd48a", 9.0), "pole": "#6d5440", "pole2": "#58432f", "wire": "#1f2026",
-    "ins": "#8fb0a8", "sig_w": "#dcdcd6", "sig_b": "#2a2a2e", "sig_red": ("#ff3a22", 7.0), "sig_sign": "#e8e4da",
+    "ins": "#8fb0a8", "sig_w": "#dcdcd6", "sig_b": "#2a2a2e", "sig_red": ("#ff3a22", 7.0), "sig_off": "#4a1d18", "sig_sign": "#e8e4da",
     "wood": "#8a6642", "wood2": "#6f4f33", "wood3": "#a47d52", "vend": "#2b6bb0", "vend2": "#1f4f86",
     "vend_glow": ("#cfe8ff", 4.2), "vend_c1": ("#ff6a4a", 3.0), "vend_c2": ("#7de0a0", 3.0), "vend_c3": ("#ffd24a", 3.0),
     "post": "#c4372c", "post2": "#8f2a22", "bin": "#4f6a52", "crate": "#a98152", "pot": "#b5654a", "plant": "#5f8c4a",
@@ -112,8 +112,8 @@ def rails(length, y_rails=(1, 5), width=7, skip=()):
 # ------------------------------------------------------------------ tram
 
 TRAM_LEN = 36
-TRAM_DOORS = [(5, 8), (16, 19), (27, 30)]
-_GAPS = [(1, 5), (8, 16), (19, 27), (30, 34)]
+TRAM_DOORS = [(5, 9), (16, 20), (27, 31)]       # 4 wide: a person (4 wide) passes
+_GAPS = [(1, 5), (9, 16), (20, 27), (31, 34)]
 
 
 def _split(spans, n=4):
@@ -133,9 +133,11 @@ def _split(spans, n=4):
 TRAM_WINDOWS = _split(_GAPS)
 
 
-def tram(open_door=1):
+def tram(open_door=1, animated=False):
     """A two-tone green and cream tram, 36 x 7 x 16 voxels, front toward +x. Returns a dict of grids
-    sharing one coordinate frame: body, glass, doors (one grid per door), lights, pantograph, bogies."""
+    sharing one coordinate frame: body, glass, doors (one grid per door), lights, pantograph, bogies. animated=True:
+    door `open_door` is a doorway (2 deep, lit back wall, no sill) closed by two sliding leaves, returned as
+    "leaves" = (left, right); its entry in "doors" is None."""
     L, W, H = TRAM_LEN, 7, 16
     body, glass, light, pan, under = (Grid(PAL, (L, W, H)) for _ in range(5))
     z0 = 3
@@ -164,6 +166,20 @@ def tram(open_door=1):
         body.box(a, 0, z0, b, 1, z0 + 10, 0)
         if k == open_door:
             body.box(a, 1, z0, b, 2, z0 + 10, 0)
+        if k == open_door and animated:
+            body.box(a, 2, z0, b, 3, z0 + 9, "t_interior")
+            body.box(a, 1, z0 + 9, b, 2, z0 + 10, "t_cream2")
+            leaves = []
+            for lo, hi in ((a, a + 2), (a + 2, b)):
+                lf = Grid(PAL, (L, W, H))
+                lf.box(lo, 0, z0, hi, 1, z0 + 6, "t_door")
+                lf.box(lo, 0, z0 + 6, hi, 1, z0 + 9, "t_door_glass")
+                lf.box(lo, 0, z0 + 9, hi, 1, z0 + 10, "t_door")
+                sc = hi - 1 if lo == a else lo
+                lf.box(sc, 0, z0, sc + 1, 1, z0 + 6, "t_green2")
+                leaves.append(lf)
+            doors.append(None)
+            continue
         if k == open_door:
             # open: the doorway shows the lit interior; the leaves slid aside outside the wall
             body.box(a, 2, z0, b, 3, z0 + 9, "t_interior")
@@ -189,7 +205,10 @@ def tram(open_door=1):
     for i in range(4):
         pan.set(px + 1 + (i // 2), 3, z0 + 14 + i, "t_pan")
     pan.box(px, 3, z0 + 17, px + 4, 4, z0 + 18, "t_pan")
-    return {"body": body, "glass": glass, "light": light, "pantograph": pan, "under": under, "doors": doors}
+    out = {"body": body, "glass": glass, "light": light, "pantograph": pan, "under": under, "doors": doors}
+    if animated:
+        out["leaves"] = tuple(leaves)
+    return out
 
 
 # ------------------------------------------------------------------ small things
@@ -206,7 +225,7 @@ def lamp_post(h=13, arm=2):
     return g, (hx + 0.5, hy, hz - 2)
 
 
-def signal(h=14):
+def signal(h=14, lamps=True):
     """Crossing signal: banded pole, a crossbuck sign, a bar with two red lamps leaning over the track
     (toward +y)."""
     g = Grid(PAL, (9, 9, h + 3))
@@ -218,9 +237,10 @@ def signal(h=14):
         g.set(i, 0, h - 8 + i, "sig_sign"); g.set(i, 0, h - 4 - i, "sig_sign")
     g.box(1, 1, h - 3, 2, 6, h - 2, "sig_b")
     g.box(1, 4, h - 2, 2, 6, h - 1, "sig_b")
-    g.set(1, 5, h - 3, "sig_red"); g.set(1, 3, h - 3, "sig_red")
+    if lamps:
+        g.set(1, 5, h - 3, "sig_red"); g.set(1, 3, h - 3, "sig_red")
     g.set(1, 1, h, "iron")
-    return g, (1.5, 4.0, h - 3)
+    return g, (1.5, 4.0, h - 3)          # the lamps sit at (1, 5, h - 3) and (1, 3, h - 3)
 
 
 def vending(front="-y"):
@@ -289,19 +309,20 @@ def bicycle():
     return g
 
 
-def laundry(w=7, seed=1):
+def laundry(w=7, seed=1, split=False):
     """Two posts and a line with washing hung across, along x. w x 1 x 6 voxels."""
     r = random.Random(seed)
     g = Grid(PAL, (w, 1, 6))
+    cl = Grid(PAL, (w, 1, 6))
     for x in (0, w - 1):
         g.box(x, 0, 0, x + 1, 1, 5, "pole2")
     g.box(0, 0, 5, w, 1, 6, "wire")
     x = 1
     while x < w - 1:
         n = r.choice([1, 2])
-        g.box(x, 0, 2 if r.random() < 0.5 else 3, min(x + n, w - 1), 1, 5, r.choice(["cloth_w", "cloth_r", "cloth_b", "cloth_y", "cloth_w"]))
+        (cl if split else g).box(x, 0, 2 if r.random() < 0.5 else 3, min(x + n, w - 1), 1, 5, r.choice(["cloth_w", "cloth_r", "cloth_b", "cloth_y", "cloth_w"]))
         x += n + 1
-    return g
+    return (g, cl) if split else g
 
 
 def planter(w=6, d=3, seed=1):
@@ -404,9 +425,45 @@ def person(coat, pants, hair, skin="skin1", pose="stand", extra=None, long_coat=
     return g
 
 
+def walker(coat, pants, hair, skin="skin1", pose="stand", extra=None, long_coat=False, facing="+y"):
+    """A person for walking, in a square 6 x 6 x 8 footprint centred on (3, 3) so every facing keeps the same pivot.
+    pose: stand, wa (left leg and right arm forward), wb (the other way). facing: +y, -x, -y, +x."""
+    g = Grid(PAL, (6, 6, 8))
+    ox, oy = 1, 2
+    if pose == "stand":
+        g.box(ox + 1, oy, 0, ox + 2, oy + 2, 2, pants); g.box(ox + 2, oy, 0, ox + 3, oy + 2, 2, pants)
+        g.set(ox + 1, oy + 1, 0, "shoe"); g.set(ox + 2, oy + 1, 0, "shoe")
+    else:
+        fwd, back = (ox + 1, ox + 2) if pose == "wa" else (ox + 2, ox + 1)
+        g.box(fwd, oy + 1, 0, fwd + 1, oy + 3, 2, pants); g.set(fwd, oy + 2, 0, "shoe")
+        g.box(back, oy - 1, 1, back + 1, oy + 1, 2, pants); g.set(back, oy - 1, 1, "shoe")
+        g.box(back, oy, 0, back + 1, oy + 1, 1, pants)
+    if long_coat:
+        g.box(ox + 1, oy, 1, ox + 3, oy + 2, 2, coat)
+    g.box(ox, oy, 2, ox + 4, oy + 2, 5, coat)
+    if pose == "stand":
+        g.set(ox, oy + 1, 2, skin); g.set(ox + 3, oy + 1, 2, skin)
+    else:
+        lf = pose == "wa"                      # left hand (x = ox) forward in wa, the right hand back
+        g.set(ox, oy + 2 if lf else oy - 1, 2, skin); g.set(ox + 3, oy - 1 if lf else oy + 2, 2, skin)
+    g.box(ox + 1, oy, 5, ox + 3, oy + 2, 7, skin)
+    g.box(ox + 1, oy, 6, ox + 3, oy + 1, 7, hair)
+    g.box(ox + 1, oy, 7, ox + 3, oy + 2, 8, hair)
+    g.set(ox + 1, oy + 1, 6, hair)
+    if extra == "bag":
+        g.box(ox, oy - 1, 3, ox + 2, oy, 5, "bag")
+    if extra == "scarf":
+        g.box(ox + 1, oy, 5, ox + 3, oy + 2, 6, "scarf")
+    if extra == "hat":
+        g.box(ox, oy, 7, ox + 4, oy + 2, 8, "hat")
+    if extra == "pack":
+        g.box(ox + 1, oy - 1, 3, ox + 3, oy, 6, "bag")
+    return g.rot90({"+y": 0, "-x": 1, "-y": 2, "+x": 3}[facing])
+
+
 # ------------------------------------------------------------------ houses
 
-def house(w, d, wall_h, roof_h, wall="plaster", roof=("roof_a", "roof_b"), win_cols=(), lit=None, seed=1, two_floors=False, door_x=None, lit_p=0.7):
+def house(w, d, wall_h, roof_h, wall="plaster", roof=("roof_a", "roof_b"), win_cols=(), lit=None, seed=1, two_floors=False, door_x=None, lit_p=0.7, toggle=None, panes=None):
     """A house front: walls w x d x wall_h, a gable roof (ridge along x) of tiles, windows in the -y wall
     and in the +x wall (`lit` is a set of window indices that glow), a door, a chimney. Returns the grid
     (size w+2, d+2, wall_h + roof_h + 4); the walls start at (1, 1, 0)."""
@@ -444,13 +501,15 @@ def house(w, d, wall_h, roof_h, wall="plaster", roof=("roof_a", "roof_b"), win_c
     for n, (side, c, fz) in enumerate(wins):
         on = (lit is None and r.random() < lit_p) or (lit is not None and n in lit)
         col = "win" if on else "win_off"
+        pane = (c + 1, 1, fz + 1, c + 3, 2, fz + 3) if side == "y" else (w, 1 + c + 1, fz + 1, w + 1, 1 + c + 3, fz + 3)
         if side == "y":
             g.box(c, 1, fz, c + 4, 2, fz + 4, "frame")
-            g.box(c + 1, 1, fz + 1, c + 3, 2, fz + 3, col)
         else:
-            cy = 1 + c
-            g.box(w, cy, fz, w + 1, cy + 4, fz + 4, "frame")
-            g.box(w, cy + 1, fz + 1, w + 1, cy + 3, fz + 3, col)
+            g.box(w, 1 + c, fz, w + 1, 1 + c + 4, fz + 4, "frame")
+        if toggle is not None and n == toggle and panes is not None:
+            panes.append(pane)                     # left empty: the scene fits a lit and an unlit pane there and swaps them
+        else:
+            g.box(*pane, col)
     if door_x is not None:
         g.box(door_x, 1, 1, door_x + 3, 2, 6, "door")
         if wall_h > 7:
@@ -491,11 +550,12 @@ def tower(w=7, shaft=17, bell=6):
     return g
 
 
-def balcony(w=7, laundry=True, seed=1):
+def balcony(w=7, laundry=True, seed=1, split=False):
     """A balcony for a house front (-y): a slab 2 deep, a rail, and a line of laundry. 8 x 3 x 6 voxels,
     the wall is at y = 2; put it so its floor is the upper window's sill."""
     r = random.Random(seed)
     g = Grid(PAL, (w, 3, 6))
+    cl = Grid(PAL, (w, 3, 6))
     g.box(0, 0, 0, w, 2, 1, "wood2")
     g.box(0, 0, 1, w, 1, 2, "rail_b")
     for x in (0, w - 1):
@@ -506,20 +566,21 @@ def balcony(w=7, laundry=True, seed=1):
         while x < w - 1:
             c = r.choice(["cloth_w", "cloth_r", "cloth_b", "cloth_y", "cloth_w"])
             n = r.choice([1, 2])
-            g.box(x, 0, 2, min(x + n, w - 1), 1, 4 if r.random() < 0.6 else 3, c)
+            (cl if split else g).box(x, 0, 2, min(x + n, w - 1), 1, 4 if r.random() < 0.6 else 3, c)
             x += n + 1
-    return g
+    return (g, cl) if split else g
 
 
 # ------------------------------------------------------------------ tree
 
-def cherry(seed=4, R=8, trunk_h=9):
+def cherry(seed=4, R=8, trunk_h=9, split=False):
     """A cherry tree: a leaning trunk, branches and several separate clumps of blossom, each clump a
     scatter of voxels with gaps (dark branch showing through). Returns the grid (2R+4 square)."""
     r = random.Random(seed)
     S = 2 * R + 6
     H = trunk_h + R * 2 + 4
     g = Grid(PAL, (S, S, H))
+    owner = np.zeros((S, S, H), np.int8)
     c = S // 2
     # trunk
     x, y = c, c
@@ -541,7 +602,7 @@ def cherry(seed=4, R=8, trunk_h=9):
             g.set(*(int(round(p[j] + (q[j] - p[j]) * t)) for j in range(3)), col)
     for cx, cy, cz, rr in clumps:
         line(top, (cx, cy, cz - rr * 0.6))
-    for cx, cy, cz, rr in clumps:
+    for ci, (cx, cy, cz, rr) in enumerate(clumps):
         for i in range(int(cx - rr) - 1, int(cx + rr) + 2):
             for j in range(int(cy - rr) - 1, int(cy + rr) + 2):
                 for k in range(int(cz - rr) - 1, int(cz + rr) + 2):
@@ -556,7 +617,16 @@ def cherry(seed=4, R=8, trunk_h=9):
                     if d < rr * 0.45 and r.random() < 0.35:
                         col = "bl_dark"
                     g.set(i, j, k, col)
-    # a few petals drifting down
+                    if 0 <= i < S and 0 <= j < S and 0 <= k < H:
+                        owner[i, j, k] = ci + 1
+    if split:
+        # the trunk and branches stay; each blossom clump is a part of its own, sharing the tree's frame (S1's drifting petals are the swarm's now)
+        parts = []
+        for ci in range(len(clumps)):
+            cg = Grid(PAL, (S, S, H)); m = owner == ci + 1
+            cg.a[m] = g.a[m]; g.a[m] = 0
+            parts.append(cg)
+        return g, parts, (c, c), top
     for _ in range(18):
         g.set(int(c + r.uniform(-R, R)), int(c + r.uniform(-R, R)), int(r.uniform(0, trunk_h + R * 0.8)), r.choice(["bl2", "bl4", "petal"]))
     return g, (c, c)

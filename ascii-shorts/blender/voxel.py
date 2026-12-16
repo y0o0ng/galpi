@@ -111,20 +111,28 @@ def faces(grid, pal, jitter=0.07, seed=1):
 
 
 _MATERIAL = None
+_CLIPPED = {}
 
 
-def material():
+def material(clip=None, emit=True):
     """The one voxel material: base colour and emission colour from the face colour attribute, emission
     strength from the face attribute `Emit`; matte."""
     import bpy
     global _MATERIAL
-    if _MATERIAL is not None:
+    key = (clip, emit)
+    if key != (None, True):
+        try:
+            _CLIPPED[key].name
+            return _CLIPPED[key]
+        except (KeyError, ReferenceError):
+            pass
+    elif _MATERIAL is not None:
         try:
             _MATERIAL.name
             return _MATERIAL
         except ReferenceError:
             pass
-    m = bpy.data.materials.new("voxel")
+    m = bpy.data.materials.new(f"voxel_{clip}_{emit}")
     nt = m.node_tree
     b = nt.nodes["Principled BSDF"]
     col = nt.nodes.new("ShaderNodeAttribute"); col.attribute_name = "Col"
@@ -140,15 +148,42 @@ def material():
     nt.links.new(col.outputs["Color"], dim.inputs["A"])
     nt.links.new(sh.outputs[0], dim.inputs["B"])
     nt.links.new(dim.outputs["Result"], b.inputs["Base Color"])
-    nt.links.new(col.outputs["Color"], b.inputs["Emission Color"])
-    nt.links.new(em.outputs["Fac"], b.inputs["Emission Strength"])
+    if emit:
+        nt.links.new(col.outputs["Color"], b.inputs["Emission Color"])
+        nt.links.new(em.outputs["Fac"], b.inputs["Emission Strength"])
+    else:
+        # a part that never glows has no emission at all: Cycles then keeps its faces out of the light tree, which it rebuilds when
+        # anything moves, and a rebuilt tree re-draws the noise pattern of the whole frame (still surfaces shimmer)
+        nt.links.new(col.outputs["Color"], b.inputs["Base Color"])
+        b.inputs["Emission Strength"].default_value = 0.0
     b.inputs["Roughness"].default_value = 0.85
     b.inputs["Specular IOR Level"].default_value = 0.15
+    if clip is not None:
+        # clip = (xmin, xmax) in world units: fragments outside are transparent (a tram or a person leaving through the block's end)
+        geo = nt.nodes.new("ShaderNodeNewGeometry")
+        sep = nt.nodes.new("ShaderNodeSeparateXYZ"); nt.links.new(geo.outputs["Position"], sep.inputs[0])
+        lo = nt.nodes.new("ShaderNodeMath"); lo.operation = "LESS_THAN"; lo.inputs[1].default_value = clip[0]
+        hi = nt.nodes.new("ShaderNodeMath"); hi.operation = "GREATER_THAN"; hi.inputs[1].default_value = clip[1]
+        nt.links.new(sep.outputs["X"], lo.inputs[0]); nt.links.new(sep.outputs["X"], hi.inputs[0])
+        ad = nt.nodes.new("ShaderNodeMath"); ad.operation = "ADD"; ad.use_clamp = True
+        nt.links.new(lo.outputs[0], ad.inputs[0]); nt.links.new(hi.outputs[0], ad.inputs[1])
+        # a cut shows no hollow: the inside of a clipped part (back faces) is transparent too
+        ad2 = nt.nodes.new("ShaderNodeMath"); ad2.operation = "ADD"; ad2.use_clamp = True
+        nt.links.new(ad.outputs[0], ad2.inputs[0]); nt.links.new(geo.outputs["Backfacing"], ad2.inputs[1])
+        ad = ad2
+        tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+        mx = nt.nodes.new("ShaderNodeMixShader")
+        out = nt.nodes["Material Output"]
+        nt.links.new(ad.outputs[0], mx.inputs["Fac"])
+        nt.links.new(b.outputs["BSDF"], mx.inputs[1]); nt.links.new(tr.outputs[0], mx.inputs[2])
+        nt.links.new(mx.outputs[0], out.inputs["Surface"])
+        _CLIPPED[key] = m
+        return m
     _MATERIAL = m
     return m
 
 
-def mesh_object(name, grid, pal, offset=(0, 0, 0), voxel=0.1, pass_index=0, pivot=None, jitter=0.07, seed=1):
+def mesh_object(name, grid, pal, offset=(0, 0, 0), voxel=0.1, pass_index=0, pivot=None, jitter=0.07, seed=1, clip=None, emit=True):
     """One Blender object for a grid placed at integer voxel `offset` (its corner). The object's origin
     is `pivot` (voxel coordinates in the world, default the offset) so S2 can turn doors and wheels."""
     import bpy
@@ -170,7 +205,7 @@ def mesh_object(name, grid, pal, offset=(0, 0, 0), voxel=0.1, pass_index=0, pivo
     ca.data.foreach_set("color", rgba.reshape(-1))
     ea = me.attributes.new("Emit", "FLOAT", "FACE")
     ea.data.foreach_set("value", E.astype(np.float32))
-    me.materials.append(material())
+    me.materials.append(material(clip, emit))
     ob = bpy.data.objects.new(name, me)
     ob.location = piv * voxel
     ob.pass_index = pass_index
