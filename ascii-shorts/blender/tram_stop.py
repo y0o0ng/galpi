@@ -40,15 +40,19 @@ CLIP = (0.0, SX * V)                      # things that leave the block through 
 ANIM = {}                                 # what animate() poses, filled while building
 LIGHTS = {}                               # point lights by name
 
-# the timeline, in frames (0-based) of the 576-frame loop
-ARRIVE = (24, 152)                        # the tram rolls in from the left end and stops, rear x from X_IN to TX
-DOOR_OPEN, DOOR_CLOSE = 164, 306          # leaf steps start here, 3 frames per voxel
-DEPART = (336, 436)                       # it accelerates out to the right until its tail has left the block
-X_IN = -37                                # rear x with the whole tram left of the block
-BLINK = ((16, 160), (328, 444))           # the crossing lamps alternate while the tram approaches and while it leaves
+# the timeline: frames (0-based) of the 576-frame loop, in order
+BLINK = ((16, 160), (328, 444))           # crossing lamps, in and out
+ARRIVE = (24, 152)                        # out of the tunnel, stops at TX
+DOOR_OPEN = 164                           # 3 frames per voxel step
+P_START, P2_START = 172, 186              # two step off, hop away
+W_START = 192                             # a latecomer runs in and boards
+DOOR_CLOSE = 306
+DEPART = (336, 436)                       # out to the right, behind the rock
+X_IN = -37                                # rear x, whole tram inside the tunnel
 BLINK_HALF = 12
-HOP = {"walk": (12, 0.25, 1.6), "run": (8, 0.425, 1.8)}   # gait: frames per hop, voxels per frame (a hop covers frames x speed), hop height in voxels
-WINDOWS = {3: ((120, 450),), 6: ((0, 260), (420, 576))}   # house index -> frames in which its first window is lit
+HOP = {"walk": (12, 0.25, 1.6), "run": (8, 0.425, 1.8)}   # frames/hop, voxels/frame, height
+# a hop covers frames x speed voxels
+WINDOWS = {3: ((120, 450),), 6: ((0, 260), (420, 576))}   # house -> lit frames
 
 
 
@@ -623,7 +627,6 @@ def hop_state(pts, t0, f, gait):
     return x, y, fc, z, (1 + 0.1 * q, 1 + 0.1 * q, 1 - 0.22 * q)
 
 
-P_START, P2_START, W_START = 172, 186, 192
 PATH_P = [(DOOR_X, 24), (DOOR_X, 12.2), (74, 12.2)]       # off the tram, onto the platform, along its front to the right, behind the lodge
 PATH_W = [(69.5, 15.6), (DOOR_X, 15.6), (DOOR_X, 24)]     # out from behind the lodge along the platform's back, up into the doorway
 BENCH = (20, 15, 3)                                       # "b" sits here: the bench's seat is at z 4..5, the figure's legs sink into it

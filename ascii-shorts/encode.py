@@ -75,6 +75,7 @@ class SceneCodePanel:
       segments  [{"file": path from the repo root, "from": first line's text, "to": text of the first line left out}, ...]; lines are found
                 by their text, never by number; the gutter shows the real line numbers and a gap row sits between segments
       timeline  path of the json that `tram_stop.py --timeline` wrote
+      fixed     true: the panel stands still with all rows centred (they must fit); only the live line's light moves
       live      {event: {"line": text of the line (a substring), "tag": label (default the event's name), "delay": frames after the event's
                 start, "hold": frames it stays live (default until its end)}}; an event is live from its start until its hold is over or
                 a later event begins
@@ -101,6 +102,9 @@ class SceneCodePanel:
                 rows.append((None, "..."))
             rows += [(i + 1, src[i]) for i in range(a, b)]
         self.rows = rows
+        self.fixed = bool(cfg.get("fixed"))
+        if self.fixed and len(rows) * self.lh > self.body:
+            raise ValueError(f"fixed panel: {len(rows)} rows do not fit in {self.body // self.lh}")
         tl = json.loads((ROOT / cfg["timeline"]).read_text())
         if tl["frames"] != frames:
             raise ValueError(f"timeline has {tl['frames']} frames, the video {frames}")
@@ -164,6 +168,8 @@ class SceneCodePanel:
 
     def position(self, i):
         """The row (a fraction) that sits in the middle of the panel at frame i."""
+        if self.fixed:
+            return (len(self.rows) - 1) / 2
         p = self.rowc[-1]
         for j, (a, e) in enumerate(zip(self.starts, self.ease)):
             p += (self.rowc[j] - self.rowc[j - 1]) * self._smooth((i - a) / e)
