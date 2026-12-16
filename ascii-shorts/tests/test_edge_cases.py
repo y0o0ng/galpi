@@ -108,6 +108,13 @@ class Normals(unittest.TestCase):
         for x, y in zip(plain.choose(plain.measure(clip_frame(rgb), [1])), without.choose(without.measure(clip_frame(rgb), [1]))):
             np.testing.assert_array_equal(x[1], y[1]); np.testing.assert_array_equal(x[2], y[2])
 
+    def test_an_empty_pass_pixel_has_no_normal(self):
+        """The pass stores 0 where there is no surface; that must stay zero, not decode to (-1, -1, -1)."""
+        from clip import view_normal
+        png = np.zeros((2, 2, 3), np.uint8); png[0, 0] = (128, 128, 255)
+        n = view_normal(png, np.eye(3, dtype=np.float32))
+        np.testing.assert_array_equal(n[1, 1], 0); np.testing.assert_array_equal(n[0, 1], 0)
+        self.assertGreater(n[0, 0, 2], 0.5)
 
 
 class Objects(unittest.TestCase):

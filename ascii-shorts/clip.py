@@ -65,7 +65,7 @@ def view_normal(png, cam):
     writer) -> view-space normal; the background (stored 0) stays zero."""
     c = png.astype(np.float32) / 255
     n = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4) * 2 - 1
-    return (n @ cam) * (np.linalg.norm(n, axis=-1, keepdims=True) > 0.5)
+    return (n @ cam) * (png.astype(np.int32).sum(-1, keepdims=True) > 0)
 
 
 def clip_loop(length, T, min_fade):
