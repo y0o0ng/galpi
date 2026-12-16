@@ -14,12 +14,13 @@ or vanish. Outer rings open first. The whole flower turns on its stem from the s
 The flower closes back into the bud and makes one full turn, so the clip ends where it began: a
 platform that repeats it shows no seam. Frame f is time (f - 1) / FPS; time SECONDS is time 0.
 """
-import argparse, math, random, sys
+import math, os, random, sys
 import bpy, bmesh
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # blender -P does not put the script's folder on sys.path
+from common import args, file_output, compositor, render, look_at, flat_material
 
 FPS, SECONDS = 24, 27
 OBJECT_IDS = {"petal": 1, "heart": 2, "stem": 3, "leaf": 4, "stalk": 5}
-HDR_SCALE = 8.0                        # --hdr PNG value 1.0 = this linear luminance (the heart peaks near 4)
 BUD_END, BLOOM_END = 1.5, 13.5         # seconds: the bud holds, then opens slowly until BLOOM_END
 CLOSE_T, CLOSE_END = 19.5, 25.5        # it closes back into the bud, inner rings first
 SPIN_RAMP = 2.5                        # s to reach full turning speed and to stop again
@@ -71,18 +72,6 @@ RINGS = [
     (8, 0.23, 0.070, 0.032, 0.040, 0.008, -10, 58, 3.0),
     (6, 0.20, 0.062, 0.034, 0.034, 0.016, -9, 34, 4.5),
 ]
-
-
-def args():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    p = argparse.ArgumentParser()
-    p.add_argument("--out", required=True)
-    p.add_argument("--frame", type=int)
-    p.add_argument("--samples", type=int, default=40)
-    p.add_argument("--size", default="540x720")
-    p.add_argument("--hdr")
-    p.add_argument("--passes")
-    return p.parse_args(a)
 
 
 def petal_mesh(name, L, W, cup):
@@ -312,17 +301,6 @@ def petal_material(r):
     return m
 
 
-def flat_material(name, color, rough=0.5, emit=0.0):
-    m = bpy.data.materials.new(name)
-    b = m.node_tree.nodes["Principled BSDF"]
-    b.inputs["Base Color"].default_value = (*color, 1)
-    b.inputs["Roughness"].default_value = rough
-    if emit:
-        b.inputs["Emission Color"].default_value = (*color, 1)
-        b.inputs["Emission Strength"].default_value = emit
-    return m
-
-
 def glow(t):
     """The heart's light level: an ember in the bud, growing with the bloom to PEAK, held while the
     light spreads, then settling to AFTER and breathing."""
@@ -502,83 +480,6 @@ def build():
     cam.location = (0, -1.5, 0.62)
     look_at(cam, (0, 0, 0.12))
     return sc
-
-
-def look_at(ob, target):
-    import mathutils
-    d = mathutils.Vector(target) - ob.location
-    ob.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
-
-
-def file_output(g, directory, mode, depth, kind, name):
-    """A File Output node saving one image per frame without the view transform (save_as_render
-    off), as <name><frame>.png."""
-    fo = g.nodes.new("CompositorNodeOutputFile")
-    fo.directory, fo.file_name, fo.save_as_render = directory, "", False
-    fo.format.media_type = "IMAGE"
-    fo.format.file_format, fo.format.color_mode, fo.format.color_depth = "PNG", mode, depth
-    fo.file_output_items.new(kind, name)
-    return fo
-
-
-def compositor(sc, hdr, passes):
-    """The display image passes through unchanged; File Output nodes also save the linear
-    luminance (hdr) and the surface normal (passes) for the renderer."""
-    g = bpy.data.node_groups.new("comp", "CompositorNodeTree")
-    sc.compositing_node_group = g
-    rl = g.nodes.new("CompositorNodeRLayers")
-    out = g.nodes.new("NodeGroupOutput")
-    g.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
-    g.links.new(rl.outputs["Image"], out.inputs[0])
-    if hdr:
-        bw = g.nodes.new("CompositorNodeRGBToBW")
-        k = g.nodes.new("ShaderNodeMath"); k.operation = "MULTIPLY"; k.inputs[1].default_value = 1 / HDR_SCALE
-        fo = file_output(g, hdr, "BW", "16", "FLOAT", "L")
-        g.links.new(rl.outputs["Image"], bw.inputs[0]); g.links.new(bw.outputs[0], k.inputs[0])
-        g.links.new(k.outputs[0], fo.inputs[0])
-    if passes:
-        sc.view_layers[0].use_pass_normal = True
-        sc.view_layers[0].use_pass_object_index = True
-        k = g.nodes.new("ShaderNodeMath"); k.operation = "MULTIPLY"; k.inputs[1].default_value = 1 / 65535
-        fi = file_output(g, passes, "BW", "16", "FLOAT", "I")
-        g.links.new(rl.outputs["Object Index"], k.inputs[0]); g.links.new(k.outputs[0], fi.inputs[0])
-        enc = g.nodes.new("ShaderNodeVectorMath"); enc.operation = "MULTIPLY_ADD"
-        enc.inputs[1].default_value = enc.inputs[2].default_value = (0.5, 0.5, 0.5)
-        fo = file_output(g, passes, "RGB", "8", "RGBA", "N")
-        g.links.new(rl.outputs["Normal"], enc.inputs[0]); g.links.new(enc.outputs[0], fo.inputs[0])
-        import json, os
-        os.makedirs(passes, exist_ok=True)
-        rot = sc.camera.rotation_euler.to_matrix()      # matrix_world is not evaluated before the render
-        with open(os.path.join(passes, "camera.json"), "w") as fh:
-            json.dump({"rotation": [list(r) for r in rot]}, fh)
-
-
-def render(sc, a):
-    w, h = (int(x) for x in a.size.split("x"))
-    r = sc.render
-    r.engine = "CYCLES"
-    r.resolution_x, r.resolution_y, r.resolution_percentage = w, h, 100
-    prefs = bpy.context.preferences.addons["cycles"].preferences
-    prefs.compute_device_type = "OPTIX"
-    prefs.get_devices()
-    for d in prefs.devices:
-        d.use = d.type == "OPTIX"
-    sc.cycles.device = "GPU"
-    sc.cycles.samples = a.samples
-    sc.cycles.use_denoising = True
-    sc.cycles.denoiser = "OPTIX"
-    sc.view_settings.view_transform = "AgX"
-    r.image_settings.file_format = "PNG"
-    r.use_persistent_data = True       # keep the scene on the GPU between frames
-    if a.hdr or a.passes:
-        compositor(sc, a.hdr, a.passes)
-    if a.frame:
-        sc.frame_set(a.frame)
-        r.filepath = a.out
-        bpy.ops.render.render(write_still=True)
-    else:
-        r.filepath = a.out.rstrip("/") + "/####"
-        bpy.ops.render.render(animation=True)
 
 
 if __name__ == "__main__":

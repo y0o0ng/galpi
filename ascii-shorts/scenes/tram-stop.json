@@ -1,0 +1,5 @@
+{"clip": "clip.mp4", "focus": [0.5, 0.5],
+ "look": {"bright_sat": 0, "dot": 0, "normals": {"facing": 0.65, "direction": 0.6},
+          "objects": {"1": "ground", "2": "object", "3": "hero", "4": "object", "5": "object", "6": "foliage", "7": "building", "8": "object", "9": "sky", "10": "sea"}},
+ "hdr": {"knee": 1.0, "gain": 1.0}, "seamless": true,
+ "passes": {"1": "ground/platform", "2": "rails", "3": "tram", "4": "people", "5": "poles/lamps/signal/wires", "6": "tree/foliage", "7": "houses", "8": "small props", "9": "clouds", "10": "sea"}}
