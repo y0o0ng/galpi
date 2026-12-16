@@ -279,6 +279,45 @@ def pots(n=3, seed=2):
     return g
 
 
+def bicycle():
+    """A bicycle leaning on its side, seen along x: two wheels, a frame, a saddle and handlebars. 6 x 1 x 4 voxels."""
+    g = Grid(PAL, (6, 1, 4))
+    for x in (0, 4):
+        g.set(x, 0, 0, "iron"); g.set(x + 1, 0, 0, "iron"); g.set(x, 0, 1, "iron2"); g.set(x + 1, 0, 1, "iron2")
+    g.box(1, 0, 1, 5, 1, 2, "post")
+    g.set(1, 0, 2, "post"); g.set(1, 0, 3, "wood2"); g.set(4, 0, 2, "iron"); g.set(4, 0, 3, "iron")
+    return g
+
+
+def laundry(w=7, seed=1):
+    """Two posts and a line with washing hung across, along x. w x 1 x 6 voxels."""
+    r = random.Random(seed)
+    g = Grid(PAL, (w, 1, 6))
+    for x in (0, w - 1):
+        g.box(x, 0, 0, x + 1, 1, 5, "pole2")
+    g.box(0, 0, 5, w, 1, 6, "wire")
+    x = 1
+    while x < w - 1:
+        n = r.choice([1, 2])
+        g.box(x, 0, 2 if r.random() < 0.5 else 3, min(x + n, w - 1), 1, 5, r.choice(["cloth_w", "cloth_r", "cloth_b", "cloth_y", "cloth_w"]))
+        x += n + 1
+    return g
+
+
+def planter(w=6, d=3, seed=1):
+    """A wooden bed of soil with rows of plants and a few flowers. w x d x 3 voxels."""
+    r = random.Random(seed)
+    g = Grid(PAL, (w, d, 3))
+    g.box(0, 0, 0, w, d, 1, "wood2")
+    g.box(1, 1, 0, w - 1, d - 1, 1, "dirt2")
+    for x in range(1, w - 1):
+        for y in range(1, d - 1):
+            g.box(x, y, 1, x + 1, y + 1, 2, "plant" if r.random() < 0.8 else "leaf2")
+            if r.random() < 0.3:
+                g.set(x, y, 2, r.choice(["flw_w", "flw_y", "bl2", "cloth_r"]))
+    return g
+
+
 def stop_sign():
     g = Grid(PAL, (4, 2, 11))
     g.box(1, 0, 0, 2, 1, 10, "iron")

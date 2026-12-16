@@ -19,7 +19,7 @@ from voxel import mesh_object, Grid
 
 FPS, FRAMES = 24, 3
 V = 0.1                                   # voxel size in scene units
-SX, SY, ZMIN = 70, 76, -26
+SX, SY, ZMIN = 70, 92, -26
 ELEV, AZ = 30.0, 45.0                     # 2:1 pixel isometric: a horizontal voxel edge steps 2 px across, 1 px up
 PX_W = 360                                # the pixel-art render width
 ORTHO = PX_W * V * math.sqrt(0.5) / 2     # a voxel's horizontal edge spans exactly 2 px across at PX_W
@@ -43,7 +43,8 @@ def _h(x, y, s=5):
 
 
 # terraces up the hill: (y from, y to, top z); the lane of steps runs through all of them
-TER = [(30, 43, 8), (43, 55, 18), (55, 67, 28), (67, 76, 38)]
+TER = [(30, 46, 7), (46, 62, 14), (62, 77, 21), (77, 92, 28)]   # four terraces 15-16 deep, walls 6-7 high
+PATH = 4                                  # rows of paving along each terrace's wall edge
 LANE = (31, 37)                           # x range of the stair lane
 LANE2 = (60, 66)                          # the crossing's own stairs, up to the first terrace only
 PL = (6, 58)                              # platform x range
@@ -95,7 +96,7 @@ def ground_part():
                 lane = LANE[0] <= x < LANE[1] or (i == 0 and LANE2[0] <= x < LANE2[1])
                 if lane:
                     tm[x][y] = "steps" if y % 2 else "steps2"; sm[x][y] = "steps2"
-                elif y - TER[i][0] < 4:
+                elif y - TER[i][0] < PATH:
                     tm[x][y] = "pave" if (x // 3 + y) % 2 == 0 else "pave2"; sm[x][y] = "dirt1"
                 else:
                     tm[x][y] = "grass" if r < 0.5 else "grass2" if r < 0.85 else "grass3"
@@ -140,7 +141,7 @@ def build():
     put("person_c", pC, (8, 15, 2), "people")
 
     # lamps, signals, poles, wires
-    for i, (x, y, z) in enumerate([(12, 13, 2), (57, 13, 2), (36, 5, 0), (39, 38, 8), (39, 50, 18), (39, 62, 28)]):
+    for i, (x, y, z) in enumerate([(12, 13, 2), (57, 13, 2), (36, 5, 0)] + [(39, TER[i][0] + 3, TER[i][2]) for i in range(3)]):
         lg, head = kit.lamp_post(11 if i < 3 else 9)
         put(f"lamp{i}", lg, (x - 1, y - 1, z), "poles")
         lights.append((f"lamp{i}", ((x - 1 + head[0]) * V, (y - 1 + head[1]) * V, (z + head[2] - 0.5) * V)))
@@ -149,7 +150,7 @@ def build():
         put(f"signal{i}", sg, (x - 1, 15, 0), "poles")
         lights.append((f"signal{i}", ((x - 1 + head[0]) * V, (15 + head[1]) * V, head[2] * V)))
     pg, ptop = kit.pole(20)
-    poles = [(6, 32, 8), (48, 32, 8), (50, 58, 28)]
+    poles = [(6, TER[0][0] + 2, TER[0][2]), (25, TER[0][0] + 2, TER[0][2])]   # clear of the stair lane
     for i, (x, y, z) in enumerate(poles):
         put(f"pole{i}", pg, (x - 3, y - 3, z), "poles")
     for i in range(len(poles) - 1):
@@ -161,9 +162,9 @@ def build():
 
     # cherry trees and the houses stepping up the hill
     tr, _ = kit.cherry(seed=4, R=9, trunk_h=9)
-    put("cherry", tr, (0, 29, 8), "tree")
+    put("cherry", tr, (0, TER[0][0] - 1, TER[0][2]), "tree")
     tr2, _ = kit.cherry(seed=9, R=7, trunk_h=7)
-    put("cherry2", tr2, (SX - 24, 58, 28), "tree")
+    put("cherry2", tr2, (SX - 24, TER[2][0] - 4, TER[2][2]), "tree")
     rnd = random.Random(11)
     walls = ["plaster", "wall_pk", "wall_ye", "wall_bl", "wall_mi", "wall_wh", "w_plank", "plaster2"]
     roofs = [("roof_a", "roof_b"), ("roof_r", "roof_r2"), ("roof_g", "roof_g2"), ("roof_c", "roof_b"), ("roof_r", "roof_r2")]
@@ -181,9 +182,9 @@ def build():
                 x = LANE2[1] + 1; continue
             if x + w > SX - 3:
                 break
-            d = rnd.choice([7, 8, 8, 9]); wh = rnd.choice([7, 8, 9, 10, 8]); rh = rnd.choice([4, 5, 5])
+            d = rnd.choice([6, 7, 7, 8]); wh = rnd.choice([7, 8, 9, 10, 8]); rh = rnd.choice([4, 5, 5])
             two = wh >= 9
-            yh = y0 + 3 + rnd.choice([0, 1])
+            yh = y1 - d - 1 - rnd.choice([0, 0, 1])      # against the wall of the terrace above; the front stays open
             seed = rnd.randint(1, 999)
             h = kit.house(w, d, wh, rh, rnd.choice(walls), rnd.choice(roofs), seed=seed, two_floors=two,
                           door_x=rnd.randint(2, max(2, w - 5)) if row < 2 else None, lit_p=0.62)
@@ -193,20 +194,46 @@ def build():
                 balconies += 1
                 put(f"balcony{row}_{x}", kit.balcony(7, True, seed), (x + 1 + (w - 7) // 2, yh - 2, z + wh - 5), "houses")
             x += w + rnd.choice([0, 1])
-        for k, bx in enumerate(range(2, SX - 8, 9)):             # small green trees where no house stands
+        for k, bx in enumerate(range(2, SX - 8, 9)):             # the open strip in front of the houses: trees, washing, beds
             if row == 0 and bx < 24 or row == 2 and bx >= SX - 24 or row == 3 and bx < 15:
                 continue
-            if any(a < bx + 6 and bx < b for a, b in used) or LANE[0] - 3 <= bx < LANE[1] + 3 or (row == 0 and LANE2[0] - 3 <= bx < LANE2[1] + 1):
+            if any(a < bx + 7 and bx < b for a, b in used) or LANE[0] - 3 <= bx < LANE[1] + 3 or (row == 0 and LANE2[0] - 3 <= bx < LANE2[1] + 1):
                 continue
-            put(f"tree{row}_{bx}", kit.bush(6, 6, 5 + k % 3, 40 + k + row * 9), (bx, y0 + 4 + k % 3, z), "tree")
-        for bx in (4, 18, 44, 52):                           # hedges along each terrace's wall
-            if (row == 0 and bx < 24) or (row == 2 and bx >= SX - 24) or LANE[0] - 3 <= bx < LANE[1] + 3:
+            kind = (k + row) % 3
+            if kind == 0:
+                put(f"tree{row}_{bx}", kit.bush(6, 6, 5 + k % 3, 40 + k + row * 9), (bx, y0 + PATH + 1 + k % 2, z), "tree")
+            elif kind == 1:
+                put(f"laundry{row}_{bx}", kit.laundry(7, 70 + k + row), (bx, y0 + PATH + 2, z), "props")
+            else:
+                put(f"bed{row}_{bx}", kit.planter(6, 3, 80 + k + row), (bx, y0 + PATH + 2, z), "props")
+        for bx in (4, 18, 44, 52):                           # hedges between the path and the houses
+            if (row == 0 and bx < 24) or (row == 2 and bx >= SX - 24) or LANE[0] - 3 <= bx < LANE[1] + 3 or (row == 0 and bx > 40):
                 continue
-            put(f"hedge{row}_{bx}", kit.bush(6, 3, 2, 10 + row * 7 + bx % 5), (bx, y0 + 1, z), "tree")
-    put("bush1", kit.bush(6, 4, 3, 1, dots=("bl2", "flw_w")), (24, 31, 8), "tree")
-    put("bush2", kit.bush(7, 4, 3, 2), (48, 31, 8), "tree")
+            put(f"hedge{row}_{bx}", kit.bush(6, 2, 2, 10 + row * 7 + bx % 5), (bx, y0 + PATH, z), "tree")
+        blocked = [(LANE[0] - 3, LANE[1] + 3)]               # the path: benches, bicycles, pots, a cat, clear of the lane, poles and trees
+        if row == 0:
+            blocked += [(0, 23), (LANE2[0] - 2, LANE2[1] + 1)]
+        items = [("bench", 6), ("bike", 6), ("pots", 9), ("cat", 4), ("bench", 6), ("pots2", 6)]
+        x, n = 2 + row * 3, row
+        while x < SX - 8:
+            kind, w = items[n % len(items)]
+            if any(x < b and a < x + w for a, b in blocked):
+                x += 3; continue
+            if kind == "bench":
+                put(f"pbench{row}_{x}", kit.bench(6).rot90(2), (x, y0 + 1, z), "props")
+            elif kind == "bike":
+                put(f"bike{row}_{x}", kit.bicycle(), (x, y0 + 2, z), "props")
+            elif kind == "pots":
+                put(f"ppots{row}_{x}", kit.pots(3, 20 + row + x), (x, y0 + PATH - 2, z), "props")
+            elif kind == "pots2":
+                put(f"ppots{row}_{x}", kit.pots(2, 30 + row + x), (x, y0 + PATH - 2, z), "props")
+            else:
+                put(f"pcat{row}_{x}", kit.cat(), (x, y0 + 2, z), "props")
+            x += w + 9; n += 1
+    put("bush1", kit.bush(6, 4, 3, 1, dots=("bl2", "flw_w")), (24, TER[0][0] + 1, TER[0][2]), "tree")
+    put("bush2", kit.bush(7, 4, 3, 2), (56, TER[0][0] + 1, TER[0][2]), "tree")
 
-    put("tower", kit.tower(), (4, 69, TER[3][2]), "houses")
+    put("tower", kit.tower(shaft=24), (4, TER[3][1] - 7, TER[3][2]), "houses")
 
     # small props
     put("bench", kit.bench(6).rot90(2), (TX + 3, 13, 2), "props")
