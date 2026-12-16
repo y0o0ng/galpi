@@ -34,33 +34,33 @@ SR = 48000
 ACTIVE = 0.01                                   # "active" = samples above 1 % of the peak (-40 dB)
 
 KINDS = {
-    "crossing_bell": {"form": "hit", "db": -28, "cycle": [1.0, 1.19],          # one ding per lamp flip, the two lamps a minor third apart
+    "crossing_bell": {"form": "hit", "db": -24, "cycle": [1.0, 1.19],          # one ding per lamp flip, the two lamps a minor third apart
                       "layers": [{"wave": "tri", "f": 659, "len": 0.5, "a": 0.002, "tau": 0.11, "fc": 2600, "gain": 1.0},
                                  {"wave": "tri", "f": 1820, "len": 0.3, "a": 0.002, "tau": 0.05, "fc": 2600, "gain": 0.28}],
                       "tail": {"delay": 0.09, "fb": 0.3, "taps": 2}},
-    "tram_bell": {"form": "hit", "db": -27,                                    # two soft dings (arrival, departure)
+    "tram_bell": {"form": "hit", "db": -22,                                    # two soft dings (arrival, departure)
                   "layers": [{"wave": "tri", "f": 523, "at": 0.0, "len": 0.7, "a": 0.003, "tau": 0.2, "fc": 1900, "gain": 1.0},
                              {"wave": "tri", "f": 1440, "at": 0.0, "len": 0.4, "a": 0.003, "tau": 0.08, "fc": 1900, "gain": 0.25},
                              {"wave": "tri", "f": 523, "at": 0.3, "len": 0.8, "a": 0.003, "tau": 0.24, "fc": 1900, "gain": 0.9},
                              {"wave": "tri", "f": 1440, "at": 0.3, "len": 0.4, "a": 0.003, "tau": 0.08, "fc": 1900, "gain": 0.22}],
                   "tail": {"delay": 0.14, "fb": 0.3, "taps": 3}},
-    "door_open": {"form": "hit", "db": -28, "anchor": 0.03,                    # a low thump and an air hiss that opens up
+    "door_open": {"form": "hit", "db": -26, "anchor": 0.03,                    # a low thump and an air hiss that opens up
                   "layers": [{"wave": "tri", "f": [150, 62], "glide": 0.05, "at": 0.0, "len": 0.2, "a": 0.004, "tau": 0.06, "fc": 420,
                               "gain": 1.0},
                              {"wave": "noise", "at": 0.02, "len": 0.4, "hann": True, "fc": 1300, "gain": 0.5, "seed": 11}],
                   "tail": {"delay": 0.07, "fb": 0.25, "taps": 2}},
-    "door_close": {"form": "hit", "db": -28, "anchor": 0.34,                   # the hiss first, the thump where the leaves meet
+    "door_close": {"form": "hit", "db": -26, "anchor": 0.34,                   # the hiss first, the thump where the leaves meet
                    "layers": [{"wave": "noise", "at": 0.0, "len": 0.34, "a": 0.2, "tau": 0.12, "fc": 1300, "gain": 0.45, "seed": 12},
                               {"wave": "tri", "f": [130, 55], "glide": 0.05, "at": 0.34, "len": 0.2, "a": 0.004, "tau": 0.06,
                                "fc": 420, "gain": 1.0}],
                    "tail": {"delay": 0.07, "fb": 0.25, "taps": 2}},
-    "waves": {"form": "bed", "db": -34,                                        # swell every 3 s (8 per loop), foam a little after the crest
+    "waves": {"form": "bed", "db": -37,                                        # swell every 3 s (8 per loop), foam a little after the crest
               "layers": [{"fc": 420, "gain": 1.0, "mod": [[8, 0.7, 0.0], [3, 0.2, 1.1]], "seed": 1},
                          {"fc": 1700, "gain": 0.35, "mod": [[8, 0.9, 0.9]], "seed": 2}]},
-    "wind": {"form": "bed", "db": -38,                                         # slow gusts: 3 and 5 per loop
+    "wind": {"form": "bed", "db": -46,                                         # slow gusts: 3 and 5 per loop
              "layers": [{"fc": 300, "gain": 1.0, "mod": [[3, 0.5, 0.4], [5, 0.3, 2.0]], "seed": 3},
                         {"fc": 800, "gain": 0.4, "mod": [[5, 0.8, 1.0]], "seed": 4}]},
-    "wheels": {"form": "follow", "db": -30, "control": "tram_speed", "smooth": 0.8,   # rumble and rail joints, as loud as the tram is fast
+    "wheels": {"form": "follow", "db": -33, "control": "tram_speed", "smooth": 0.8,   # rumble and rail joints, as loud as the tram is fast
                "layers": [{"fc": 170, "gain": 1.0, "seed": 5}, {"fc": 520, "gain": 0.5, "seed": 6, "power": 2.0}],
                "clack": {"spacing": 3.0, "fc": 650, "tau": 0.018, "gain": 0.8}},
 }

@@ -79,8 +79,11 @@ class Sound(unittest.TestCase):
             x = {"hit": lambda: sound.hit(k), "bed": lambda: sound.bed(k, FRAMES, FPS), "follow": lambda: sound.follow(k, t)}[k["form"]]()
             self.assertTrue(np.isfinite(x).all(), name)
             self.assertLess(np.abs(x).max(), 1.0, name)
-            self.assertLessEqual(k["db"], -26 if k["form"] == "hit" else -30, name)    # the sound kit's levels
-            self.assertGreaterEqual(k["db"], -41, name)
+            # a hierarchy, not one level: event sounds in front (-30..-20 dB), what runs on underneath (beds, follow) below -30
+            if k["form"] == "hit":
+                self.assertTrue(-30 <= k["db"] <= -20, name)
+            else:
+                self.assertTrue(-50 <= k["db"] <= -30, name)
 
     def test_the_tram_stop_mix(self):
         p = ROOT / "work/tram-stop/timeline.json"
