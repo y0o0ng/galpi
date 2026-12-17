@@ -24,6 +24,7 @@ from PIL import Image, ImageFilter  # noqa: E402
 import kit  # noqa: E402
 import koi_pond as kp  # noqa: E402
 import pond_bg as pb  # noqa: E402
+import water  # noqa: E402
 
 # ---------------------------------------------------------------- the look: the slant, the pads, the koi themselves
 
@@ -95,6 +96,69 @@ SWIM = {
     "gold":         (2, .012, 24, 2, (.84,.04,2,.3)),
     "ink":          (1, .012, 21, 2, (.94,.03,1,.6), "low-right-a low-right-b"),
 }
+# the pond water moves (--water): a few small ripple patterns from different directions bend (refract) everything under the
+# surface a little and lift their crests; pads and lotus stay still. All in POND coordinates, so the ripples are denser and
+# weaker near the top of the screen and wider and stronger near the bottom, like the koi.
+#   amp   px of bend at the bottom of the full-size frame (the field is scaled by the frame size); the koi bend by
+#         (1 + koi_extra * depth): deeper = a bit more.   lift: crest brightening at amp = WATER["amp"] (scales with amp)
+#   waves (direction deg in the pond, wavelength in pond units ~ px at mid-height, whole turns per loop (the sign is the
+#         way it travels; speed = wavelength * turns / 30 s), weight, phase)
+WATER = dict(amp=3.0, lift=0.10, koi_extra=0.6, across=0.4,
+             waves=[(20, 150, 3, 1.0, 0.3), (110, 110, -4, 0.8, 2.1), (200, 90, 5, 0.6, 4.0), (290, 130, -2, 0.7, 5.2)])
+# the pond's own light moves (--light): the light of the generated pond (lit / unlit, per channel) is split from the floor (the "unlit"
+# edit, work/svg-koi/unlit.png) and only the light moves. Two copies of the light are flowed along different slow, smooth direction
+# fields (pond coordinates, so slower and finer toward the top), each as a dual-phase scroll (two copies half a cycle apart,
+# cross-faded) and the two layers meet with max (bright lines meet and part). The sun glare (top left) stays nearly still.
+# (parts and every key: svg/water.py)
+#   theta  mean flow direction in the pond (deg); D  how far a copy runs before it fades out (px at the bottom of the frame);
+#   period frames per cycle (720 % period == 0); phase  where in the cycle frame 0 is; off  fixed shift of this layer's pattern (px)
+LIGHT = dict(layers=[dict(theta=25, D=26, period=180, phase=0.15, off=(0, 0)),       # 2x the M5 speed
+                     dict(theta=165, D=20, period=144, phase=0.60, off=(70, 45))],   # 1.67x
+             glare_still=1.0,      # the glare's flow is cut by this much (1 = it does not flow, it only breathes)
+             glare_shimmer=0.07,   # and it breathes by this much, 2 cycles per loop
+             blend=0.30,           # the cross-fade of the two copies takes this much of the cycle (narrow = crisper web)
+             jitter=0.12,          # smooth per-pixel phase spread, so the fades do not all happen at once
+             sharpen=0.5,          # the still light map is sharpened once
+             shoulder=0.80,        # bright warm lines roll off keeping their hue instead of clipping to orange
+             meet=12,              # how hard the brighter layer wins
+             koi_soft=0.5)         # a koi at depth 1 takes only (1 - koi_soft) of the light's contrast
+# light flow speed (--light-speed): A = the M5 pace (periods 360 / 240 frames), B = M6 (180 / 144, the default of LIGHT above)
+LIGHT_A = dict(LIGHT, layers=[dict(LIGHT["layers"][0], period=360), dict(LIGHT["layers"][1], period=240)])
+LIGHT_SPLIT_M7 = dict(ratio="lum", lum_floor=0.10, tint=(0.0, 1.35))      # the M7 glints: the additive rest in the water's hue (teal sparkles)
+LIGHT_SPLIT = dict(LIGHT_SPLIT_M7, res_hue="sun")                           # M8: the additive rest in the sun's hue (warm gold stars, as the picture had)
+# the M5 light (before the streak and sharpness fixes), kept to check the refactor: --light-legacy
+LIGHT_M5 = dict(LIGHT, layers=[dict(theta=25, D=26, period=360, phase=0.15, off=(0, 0)),
+                               dict(theta=165, D=20, period=240, phase=0.60, off=(70, 45))],
+                blend=None, jitter=0.0, sharpen=0, shoulder=None, meet=8)
+LIGHT_SPLIT_M5 = dict(ratio="channel")
+# wakes behind the koi (--wake): the tail of every koi (`tail` x its length behind the centre: the body is longer than a 1.5 s trail)
+# leaves a small ring ripple every 6 frames of its past 4..58 (positions taken mod LOOP, so the loop stays seamless); each ring spreads
+# at `speed` (pond px/s) and fades out over `life` frames; together a trail of arcs behind the koi. Strength = how shallow the koi was
+# (depth 0 -> 1, `shallow` and deeper -> 0) x its speed (1 at `ref_speed` pond px/s). A ring bends the water a little (`amp` px at the
+# bottom of the frame, added to the refraction) and lights its crests / darkens its troughs (`light`, the part that shows in ASCII).
+WAKE = dict(fps=24, speed=32, width=4.5, amp=6.0, light=0.7, life=64, grow=10, shallow=0.8, tail=0.45,
+            ages=tuple(range(4, 61, 6)), ref_speed=55.0)
+# a calm pond (M7): no pond-wide waves; the water is moved only by what happens at a place (--wake, --wind).
+# wake v2 (--wake): a koi under the surface pushes the water with its head and fore-body.  Rings are born at `head` x its length ahead
+# of the centre, one every `every` frames, and spread slower than the koi (`speed` pond px/s against ~55) over `life` frames, so their
+# envelope is a V with its apex at the head and the arms opening behind (they pass over the koi too: the koi is under the water, the rings
+# are on it).  Each ring is a thin crest + trough band (zero mean).  The tail adds smaller, weaker rings at the tail on every half beat
+# (`tail_*`).  Strength = how shallow the koi is (depth 0 -> 1, `shallow` and deeper -> 0) x its speed (1 at `ref_speed` pond px/s).
+# Effect mostly light: `light` / `add` (crest glint), `trough` (how much the trough darkens, relative); the bend `amp` is at most 1.5 px.
+WAKE2 = dict(fps=24, speed=26, width=4.5, amp=1.2, light=2.0, add=0.3, sheen=0.24, sheen_w=14, trough=0.25, life=60, grow=6, shallow=0.8, ref_speed=55.0,
+             head=0.38, every=4, tail_back=0.45, tail_life=36, tail_width=0.75, tail_speed=0.8, tail_strength=0.4)
+# M8 colour: a crest on a calm pond is the same water a little brighter (hue of the local water, `warm` toward the sun's in the glare),
+# not a cyan glow; a koi gets `koi_keep` of the wake's light (it is only bent).  WAKE2_M7 is the M7 look (--m7-colour).
+WAKE2_M7 = dict(WAKE2)
+WAKE2.update(hue="water", light=1.5, add=0.15, sheen=0.24, koi_keep=0.15, warm=0.6, sun=(1.25, 1.0, 0.6))
+# wind patches (--wind): 1-2 times per loop a soft-edged patch (`a` x `b` pond px semi-axes, ~2a long) of fine ripples slides from p0 to
+# p1 over `dur` frames and fades in and out; inside it the glint is rougher and brighter and everything under it jitters by <= ~1 px.
+# Events never cross the seam (start + dur <= 720).  p0, p1 in pond coordinates (X, Y).
+WIND = dict(fps=24, wl=18, speed=40, amp=0.9, light=0.5, mean=0.3, add=0.08,
+            events=[dict(start=40, dur=108, p0=(300, 985), p1=(560, 900), a=170, b=70, seed=0.3),
+                    dict(start=420, dur=100, p0=(790, 420), p1=(560, 330), a=150, b=60, seed=2.0)])
+WIND_M7 = dict(WIND)
+WIND.update(hue="water", add=0.04, koi_keep=0.15, warm=0.6, sun=(1.25, 1.0, 0.6))
 # ====================================================================
 KOI = []
 for _k in KOI_LOOK:
@@ -106,35 +170,9 @@ W, H = pb.W, pb.H
 TAU = 2 * math.pi
 
 
-_YS = np.arange(-300, 1800, 1.0)
-
-
-def s_of(y):
-    return PERSPECTIVE["s0"] + PERSPECTIVE["s1"] * np.clip(y, 0, H)
-
-
-def q_of(y):
-    return PERSPECTIVE["q0"] + PERSPECTIVE["q1"] * np.clip(y, 0, H)
-
-
-# pond depth Y of a screen row y: dY = dy / (s q), so Y == y at mid-height; _YS/_YT tabulate it for both directions
-_YT = np.cumsum(1.0 / (s_of(_YS) * q_of(_YS)))
-_YT = _YT - np.interp(720, _YS, _YT) + 720
-
-
-def ground_y(y):
-    return float(np.interp(y, _YS, _YT))
-
-
-def screen_y(Y):
-    return float(np.interp(Y, _YT, _YS))
-
-
-def to_screen(X, Y):
-    """Pond (X, Y) -> screen (x, y, s, q) at that place."""
-    y = screen_y(Y)
-    s_ = float(s_of(y))
-    return 540 + (X - 540) * s_, y, s_, float(q_of(y))
+PERSP = water.Perspective(PERSPECTIVE, H)
+s_of, q_of, ground_y, screen_y, to_screen = PERSP.s, PERSP.q, PERSP.ground_y, PERSP.screen_y, PERSP.to_screen
+_YS, _YT = PERSP.ys, PERSP.yt      # (the water parts of svg/water.py take the same perspective)
 
 
 def path_pos(P, u):
@@ -233,18 +271,22 @@ def koi_svg(p, i, mode):
 
 
 # ------------------------------------------------------------------ the stage: everything that does not depend on f
-def down(a, s):
-    """Box-average by the integer factor s."""
-    if s == 1:
-        return a
-    h, w = a.shape[0] // s * s, a.shape[1] // s * s
-    a = a[:h, :w]
-    return a.reshape(h // s, s, w // s, s, *a.shape[2:]).mean((1, 3))
+down = water.down
 
 
 class Stage:
-    def __init__(self, size="full", shimmer=False):
+    def __init__(self, size="full", shimmer=False, water=None, light=False, wake=False, legacy_light=False, wake_m6=False, wind=False, light_speed="B", m7_colour=False):
         t0 = time.time()
+        wake = wake or wake_m6
+        self.wake_m6 = wake_m6
+        self.wind = wind
+        if (wake or wind) and water is None:
+            water = 0.0                       # the wake bends the water through the same warp; no ripples of its own
+        self.water_amp = water
+        self.light = light
+        self.wake = wake
+        self.light_cfg, self.split_cfg = (LIGHT_M5, LIGHT_SPLIT_M5) if legacy_light else ((LIGHT_A if light_speed == "A" else LIGHT), LIGHT_SPLIT_M7 if m7_colour else LIGHT_SPLIT)
+        self.wake_cfg, self.wind_cfg = (WAKE2_M7, WIND_M7) if m7_colour else (WAKE2, WIND)
         self.S = 0.5 if size == "half" else 1.0
         S = self.S
         bg = pb.load_bg()
@@ -263,7 +305,85 @@ class Stage:
         self.pad_full = pad
         yy, xx = np.mgrid[0:self.Ho, 0:self.Wo]
         self.grid = (xx.astype(np.float32), yy.astype(np.float32))
+        if water is not None or light or wake or wind:
+            self.setup_parts(bg, pad, hl, water, light, wake)
         self.setup_time = time.time() - t0
+
+    # ---- the water parts (svg/water.py): everything that does not depend on f
+    def setup_parts(self, bg, pad, hl, water_amp, light, wake):
+        S = self.S
+        shape = (self.Ho, self.Wo)
+        self.G = PERSP.grid(S, shape, W)
+        if water_amp is not None:
+            self.refr = water.Refraction(self.G, WATER) if water_amp else None
+            # the water under the pads is filled in from the water around them, so the bend does not drag pad colour into the water
+            self.fill = water.fill_around(self.bg, self.water, (8 * S, 40 * S))
+        if wake:
+            self.wk = water.Wake(self.G, WAKE) if self.wake_m6 else water.Wake2(PERSP.grid(S, shape, W, g=1), self.wake_cfg)    # g=1: the ring band is thinner than the 4 px grid
+        if self.wind:
+            self.wp = water.CatsPaw(self.G, self.wind_cfg, LOOP)
+        if light:
+            im = Image.open(os.path.join(pb.REF, "unlit.png")).convert("RGB")
+            im = im.resize((W, round(im.height * W / im.width)), Image.LANCZOS)
+            un = np.asarray(im.crop((0, pb.CROP_TOP, W, pb.CROP_TOP + H))).astype(np.float64) / 255
+            L = water.split_light(bg, un, ~pad, pad, hl, self.split_cfg)
+            self.dbg = (L.X, L.trusted, L.glare)
+            self.n_untrusted, self.n_unlit_pad_in_water = L.untrusted, L.unlit_pad_in_water
+            f = 2 if S == 0.5 else 1
+            self.ubase = water.down(L.base, f)
+            self.flow = water.LightFlow(L, self.G, self.light_cfg)
+            self.Mn, self.trusted, self.glare, self.comp = self.flow.Mn, self.flow.trusted, self.flow.glare, self.flow.comp
+
+    def wake_sources(self, f):
+        """Where every koi was `age` frames ago (mod LOOP, so the loop stays seamless): [pond X, pond Y, age, strength] for water.Wake."""
+        if not hasattr(self, "_trail"):
+            self._trail = {}
+            for k in KOI:
+                pos = np.array([path_pos(k["path"], lap_u(k, g)) for g in range(-1, LOOP + 1)])
+                tan = pos[2:] - pos[:-2]
+                tan = tan / np.maximum(np.hypot(*tan.T), 1e-6)[:, None]
+                sp = np.hypot(*(pos[2:] - pos[:-2]).T) / 2 * WAKE["fps"]                  # pond px / s at frame 0..LOOP-1 (central)
+                dep = np.array([depth_at(k, g) for g in range(LOOP)])
+                shal = np.array([water.Wake.shallowness(d, WAKE["shallow"]) for d in dep])
+                tail = pos[1:-1] - tan * WAKE["tail"] * k["L"]            # the rings start at the tail: the body is longer than the trail
+                self._trail[k["name"]] = (tail, shal * np.clip(sp / WAKE["ref_speed"], 0, 1.4))
+        out = []
+        for k in KOI:
+            pos, st = self._trail[k["name"]]
+            for age in WAKE["ages"]:
+                g = (int(f) - age) % LOOP
+                out.append((pos[g][0], pos[g][1], age, st[g]))
+        return np.array(out)
+
+    def wake_sources2(self, f):
+        """Wake v2 ring births for frame f, taken mod LOOP: [pond X, pond Y, age, strength, width scale, speed scale] per ring.  Head rings:
+        every WAKE2['every'] frames of the past `life`, at `head` x L ahead of the centre.  Tail rings: at the tail on every half tail beat."""
+        c = WAKE2
+        if not hasattr(self, "_trail2"):
+            self._trail2 = {}
+            for k in KOI:
+                pos = np.array([path_pos(k["path"], lap_u(k, g)) for g in range(-1, LOOP + 1)])
+                tan = pos[2:] - pos[:-2]
+                tan = tan / np.maximum(np.hypot(*tan.T), 1e-6)[:, None]
+                sp = np.hypot(*(pos[2:] - pos[:-2]).T) / 2 * c["fps"]
+                shal = np.array([water.Wake.shallowness(depth_at(k, g), c["shallow"]) for g in range(LOOP)])
+                st = shal * np.clip(sp / c["ref_speed"], 0, 1.4)
+                head = pos[1:-1] + tan * c["head"] * k["L"]
+                tail = pos[1:-1] - tan * c["tail_back"] * k["L"]
+                ph = np.array([tail_phase(k, g) for g in range(-1, LOOP)])
+                beat = (np.floor(ph[1:] / math.pi) > np.floor(ph[:-1] / math.pi))      # a half beat completed at frame g
+                self._trail2[k["name"]] = (head, tail, st, beat)
+        out = []
+        for k in KOI:
+            head, tail, st, beat = self._trail2[k["name"]]
+            for age in range(0, c["life"], c["every"]):
+                g = (int(f) - age) % LOOP
+                out.append((head[g][0], head[g][1], age, st[g], 1.0, 1.0))
+            for age in range(0, c["tail_life"]):
+                g = (int(f) - age) % LOOP
+                if beat[g]:
+                    out.append((tail[g][0], tail[g][1], age, st[g] * c["tail_strength"], c["tail_width"], c["tail_speed"]))
+        return np.array(out)
 
     # ---- one crop box (full-size coordinates, even numbers) around a koi
     def box(self, p):
@@ -329,7 +449,12 @@ class Stage:
             bgf, hl, delta = self.shimmered(f)
         else:
             bgf, hl, delta = self.bg, self.hl, self.delta
-        img = bgf.copy()
+        img = (self.fill if self.water_amp is not None else bgf).copy()
+        if self.light:
+            Mm, Am, hl = self.flow.at(f)                      # the moving light replaces the painted one
+            img = water.apply_light(self.ubase, Mm, Am, self.light_cfg.get("shoulder"))
+            delta = None
+        zmap = np.zeros((self.Ho, self.Wo), np.float32) if self.water_amp is not None else None
         ids = self.base_ids.copy()
         ids_koi = np.zeros((self.Ho, self.Wo), np.uint8)
         kois = [pose_k[i] for i in order]
@@ -371,16 +496,28 @@ class Stage:
                     f'<feMerge><feMergeNode in="b"/><feMergeNode in="e"/></feMerge></filter></defs>')
             r = self.render(f'<g filter="url(#uw)">{koi_svg(p, j, "color")}</g>', b, filt)
             a = r[:, :, 3]
-            hc, dc = hl[s], delta[s]
-            im = comp(img[s], r[:, :, :3], a)
-            st_ = np.clip(hc * (0.35 + 0.6 * d) * a, 0, 1)
-            g = (0.9 + 1.3 * d) * a[:, :, None]
-            img[s] = np.clip(im + dc * g * 1.6 + (hc * st_)[:, :, None] * 0.12, 0, 1)
+            hc = hl[s]
+            if self.light:
+                # the koi sits in the same moving light: its colour x the light (relative to the plain water's), softer when deep
+                kf = 1 - LIGHT["koi_soft"] * d
+                rel = 1 + (Mm[s] / self.Mn - 1) * kf
+                im = comp(img[s], np.clip(r[:, :, :3] * np.clip(rel, 0.4, 2.2), 0, 1), a)
+                img[s] = np.clip(im + Am[s] * (0.5 * kf) * a[:, :, None], 0, 1)
+            else:
+                dc = delta[s]
+                im = comp(img[s], r[:, :, :3], a)
+                st_ = np.clip(hc * (0.35 + 0.6 * d) * a, 0, 1)
+                g = (0.9 + 1.3 * d) * a[:, :, None]
+                img[s] = np.clip(im + dc * g * 1.6 + (hc * st_)[:, :, None] * 0.12, 0, 1)
+            if zmap is not None:
+                zmap[s] = np.maximum(zmap[s], (a * d).astype(np.float32))
             sub = ids[s]
             sub[kid] = 2
             sub[(hc * (0.40 + 0.9 * d) > pb.STRONG) & kid] = 0
         # pads/lotus on top (the whole frame when the background moves, else only where koi can be)
-        if self.shimmer:
+        if self.water_amp is not None:
+            pass                                     # the pads go on top after the water has bent everything under them
+        elif self.shimmer or self.light:
             img = img * (1 - self.pad_a) + bg0 * self.pad_a
         else:
             for b in boxes:
@@ -401,6 +538,30 @@ class Stage:
             nn, _ = kp.make_normal(h, ids[s])
             m = ids[s] == 2
             n8[s][m] = nn[m]
+        if self.water_amp is not None:
+            if self.refr:
+                dx, dy, crest = self.refr.field(f, zmap, self.water_amp)
+            else:
+                dx = dy = 0.0
+            if self.wake:
+                wx, wy, wl = self.wk.field(f, self.wake_sources(f) if self.wake_m6 else self.wake_sources2(f))
+                dx, dy = dx + wx, dy + wy
+            wind = self.wp.field(f) if self.wind else None
+            if wind is not None:
+                dx, dy = dx + wind[0], dy + wind[1]
+            img, ids, n8 = water.warp(self.G, img, ids, n8, dx, dy)
+            if self.refr:
+                img = self.refr.shade(img, crest, self.water_amp)
+            koi_a = pb.blur((ids == 2).astype(np.float64), 1.0)
+            warm = getattr(self, "glare", None)
+            if self.wake:
+                img = self.wk.shade(img, wl, koi_a, warm)
+            if wind is not None:
+                img = self.wp.shade(img, wind[2], koi_a, warm)
+            img = img * (1 - self.pad_a) + bg0 * self.pad_a
+            ids[ids == 3] = 0                        # the nearest-neighbour gather bled the pad id into the water: pads are exactly the mask
+            ids[self.pad] = 3
+            n8[ids != 2] = 0
         return img, ids, n8, pose_k
 
 
@@ -547,6 +708,15 @@ def main():
     ap.add_argument("--frames", default="0:720", help="a:b (poses a..b-1) or a comma list; frame 720 is the seam copy of 0")
     ap.add_argument("--shimmer", action="store_true", help="the background's highlights drift (variant, off by default)")
     ap.add_argument("--outdir", default=os.path.join(pb.HERE, "..", "work", "koi-swim"))
+    ap.add_argument("--water", type=float, default=None, metavar="AMP", help="the pond water moves: px of bend at the bottom (WATER in the timeline block; default off)")
+    ap.add_argument("--light", action="store_true", help="the pond's own light (lit vs unlit) moves, the floor stays (LIGHT in the timeline block; default off)")
+    ap.add_argument("--wake", action="store_true", help="wakes behind the koi (WAKE in the timeline block): ring ripples that bend and light the water")
+    ap.add_argument("--wake-m6", action="store_true", help="the M6 wake (rings from the tail), kept to compare")
+    ap.add_argument("--wind", action="store_true", help="wind patches (WIND in the timeline block): fine ripples slide over part of the pond now and then")
+    ap.add_argument("--m7-colour", action="store_true", help="the M7 colours of the wake, the wind and the glints (cyan crests, teal sparkles), to compare")
+    ap.add_argument("--light-speed", choices=["A", "B"], default="B", help="A = M5 pace of the moving light (360/240), B = M6 (180/144, default)")
+    ap.add_argument("--light-legacy", action="store_true", help="the M5 light (before the streak and sharpness fixes), to check the refactor")
+    ap.add_argument("--debug-light", metavar="DIR", help="write the light map and the trusted area to DIR, render nothing")
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--timeline", help="write the events of the loop (json) to this path; renders nothing")
     ap.add_argument("--search", action="store_true", help="search start offsets, print them, render nothing")
@@ -558,7 +728,17 @@ def main():
         os.makedirs(os.path.dirname(os.path.abspath(a.timeline)), exist_ok=True)
         json.dump(timeline(), open(a.timeline, "w"), indent=1)
         return
-    st = Stage(a.size, a.shimmer)
+    st = Stage(a.size, a.shimmer, a.water, a.light or bool(a.debug_light), a.wake, a.light_legacy, a.wake_m6, a.wind, a.light_speed, a.m7_colour)
+    if a.debug_light:
+        X, trusted, glare = st.dbg
+        os.makedirs(a.debug_light, exist_ok=True)
+        pb.to_img(np.clip(X[:, :, :3] / 3, 0, 1)).save(os.path.join(a.debug_light, "light.png"))
+        pb.to_img(np.clip(X[:, :, 3:6] * 2, 0, 1)).save(os.path.join(a.debug_light, "light-additive.png"))
+        pb.to_img(np.stack([trusted] * 3, -1).astype(float)).save(os.path.join(a.debug_light, "trusted.png"))
+        pb.to_img(np.stack([glare] * 3, -1)).save(os.path.join(a.debug_light, "glare.png"))
+        pb.to_img(st.ubase).save(os.path.join(a.debug_light, "base.png"))
+        print("Mn", st.Mn, "comp", st.comp, "untrusted share of water", st.n_untrusted, "unlit pad px inside lit water", st.n_unlit_pad_in_water)
+        return
     if a.report:
         report(st)
         return
