@@ -64,16 +64,16 @@ KINDS = {
     "pond_water": {"form": "bed", "db": -40,                                    # slow lapping, softer and higher than the waves: 14 and 23 swells per loop
                    "layers": [{"fc": 800, "gain": 1.0, "mod": [[14, 0.5, 0.0], [23, 0.3, 1.7]], "seed": 21},
                               {"fc": 2400, "gain": 0.22, "mod": [[17, 0.7, 0.8]], "seed": 22}]},
-    "plop_in": {"form": "hit", "db": -30,                                      # a koi slips under a pad: a water drop, a short splash with a tiny tonal "tink"
-                "layers": [{"wave": "noise", "at": 0.0, "len": 0.09, "hann": True, "fc": 3200, "gain": 1.0, "seed": 31},
-                           {"wave": "noise", "at": 0.01, "len": 0.18, "hann": True, "fc": 700, "gain": 0.5, "seed": 33},
-                           {"wave": "tri", "f": [900, 1400], "glide": 0.012, "at": 0.004, "len": 0.06, "a": 0.002, "tau": 0.014, "fc": 1500, "gain": 0.35}],
-                "tail": {"delay": 0.06, "fb": 0.2, "taps": 2}},
-    "plop_out": {"form": "hit", "db": -30,                                     # it comes out: a softer, lower swirl of water
-                 "layers": [{"wave": "noise", "at": 0.0, "len": 0.22, "hann": True, "fc": 1400, "gain": 1.0, "seed": 32},
-                            {"wave": "noise", "at": 0.03, "len": 0.08, "hann": True, "fc": 2800, "gain": 0.4, "seed": 34},
-                            {"wave": "tri", "f": [600, 950], "glide": 0.015, "at": 0.02, "len": 0.05, "a": 0.002, "tau": 0.012, "fc": 1000, "gain": 0.25}],
-                 "tail": {"delay": 0.07, "fb": 0.2, "taps": 2}},
+    "plop_in": {"form": "hit", "db": -30,                                      # a koi slips under a pad: a low "blub" (a bubble's ring with a small rise,
+                "layers": [{"wave": "tri", "f": [400, 600], "glide": 0.020, "at": 0.0, "len": 0.11, "a": 0.002, "tau": 0.035, "fc": 510, "gain": 1.0},
+                           {"wave": "noise", "at": 0.0, "len": 0.015, "hann": True, "fc": 2500, "gain": 0.12, "seed": 7},     # a tiny touch of the surface
+                           {"wave": "tri", "f": [650, 900], "glide": 0.012, "at": 0.05, "len": 0.06, "a": 0.002, "tau": 0.016, "fc": 765, "gain": 0.2}],
+                "tail": {"delay": 0.05, "fb": 0.15, "taps": 2}},                     # low-passed under its top: a big rise reads as a game "boing")
+    "plop_out": {"form": "hit", "db": -30,                                     # it comes out: the same blub, lower and a little longer
+                 "layers": [{"wave": "tri", "f": [320, 470], "glide": 0.024, "at": 0.0, "len": 0.13, "a": 0.003, "tau": 0.042, "fc": 400, "gain": 1.0},
+                            {"wave": "noise", "at": 0.0, "len": 0.02, "hann": True, "fc": 1800, "gain": 0.1, "seed": 8},
+                            {"wave": "tri", "f": [520, 720], "glide": 0.014, "at": 0.06, "len": 0.06, "a": 0.002, "tau": 0.018, "fc": 610, "gain": 0.18}],
+                 "tail": {"delay": 0.06, "fb": 0.15, "taps": 2}},
     "wheels": {"form": "follow", "db": -33, "control": "tram_speed", "smooth": 0.8,   # rumble and rail joints, as loud as the tram is fast
                "layers": [{"fc": 170, "gain": 1.0, "seed": 5}, {"fc": 520, "gain": 0.5, "seed": 6, "power": 2.0}],
                "clack": {"spacing": 3.0, "fc": 650, "tau": 0.018, "gain": 0.8}},
