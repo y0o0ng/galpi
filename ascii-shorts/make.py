@@ -47,13 +47,20 @@ def measure(i):
     return _R.measure(_E.frame(i / _E.preset["fps"]), _E.layers_used)
 
 
-def init_finish(preset_name, frames):
+def init_finish(preset_name, frames, scene_path=None):
     global _panel, _glow
     from scene import load_preset
-    from encode import CodePanel
+    from encode import CodePanel, SceneCodePanel
     from analyze import PH
     preset = load_preset(preset_name)
-    _panel = CodePanel(W, H - PH, preset["panel"], frames)
+    spec = __import__("json").loads(pathlib.Path(scene_path).read_text()) if scene_path else {}
+    if "panel" in spec:
+        # the scene's own code: its timeline counts the clip's frames, the video may run at another fps
+        n = __import__("json").loads((ROOT / spec["panel"]["timeline"]).read_text())["frames"]
+        panel = SceneCodePanel(W, H - PH, spec["panel"], n)
+        _panel = type("Mapped", (), {"render": staticmethod(lambda i: panel.render(i * n // frames))})
+    else:
+        _panel = CodePanel(W, H - PH, preset["panel"], frames)
     _glow = preset["glow"]
 
 
@@ -99,7 +106,7 @@ def main():
     frames = round((E.length if getattr(E, "seamless", False) else preset["seconds"]) * preset["fps"])
     if a.stills:
         # A still has no previous frame to hold glyphs from; it shows the frame as it is.
-        init_finish(a.preset, frames)
+        init_finish(a.preset, frames, a.scene)
         for s in a.stills.split(","):
             i = int(float(s) * preset["fps"])
             R.state = {}                                  # nor the glyphs of the still before it
@@ -132,7 +139,7 @@ def main():
         for m in measured():
             R.choose(m)
     chosen = ((i, R.choose(m)) for i, m in enumerate(measured()))
-    with ctx.Pool(n - n // 2, init_finish, (a.preset, frames)) as pb:
+    with ctx.Pool(n - n // 2, init_finish, (a.preset, frames, a.scene)) as pb:
         for k, img in enumerate(pb.imap(finish_frame, chosen, chunksize=2)):
             ff.stdin.write(img)
             if k % 150 == 0:

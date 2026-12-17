@@ -23,7 +23,7 @@ KINDS: one entry per sound, a dict with a "form":
 Adding a kind is adding an entry here and naming it in the scene file's "sound" section.
 
 Scene file section:
-"sound": {"events": {"<timeline event>": {"kind": "<KINDS key>", "when": "start" | "repeat" | "continuous", "offset": frames}  (or a list of them)},
+"sound": {"events": {"<timeline event>": {"kind": "<KINDS key>", "when": "start" | "repeat" | "continuous", "offset": frames, "pitch": x}  (or a list of them)},
           "beds": ["<KINDS key>", ...], "ceiling_db": -1}
 `repeat` = at the event's start and every `period` frames after it until its end (the lamps flip: one ding per flip).
 Whatever would ring past the end of the loop wraps to its start, like the beds.
@@ -61,6 +61,17 @@ KINDS = {
     "wind": {"form": "bed", "db": -46,                                         # slow gusts: 3 and 5 per loop
              "layers": [{"fc": 300, "gain": 1.0, "mod": [[3, 0.5, 0.4], [5, 0.3, 2.0]], "seed": 3},
                         {"fc": 800, "gain": 0.4, "mod": [[5, 0.8, 1.0]], "seed": 4}]},
+    "pond_water": {"form": "bed", "db": -40,                                    # slow lapping, softer and higher than the waves: 14 and 23 swells per loop
+                   "layers": [{"fc": 800, "gain": 1.0, "mod": [[14, 0.5, 0.0], [23, 0.3, 1.7]], "seed": 21},
+                              {"fc": 2400, "gain": 0.22, "mod": [[17, 0.7, 0.8]], "seed": 22}]},
+    "plop_in": {"form": "hit", "db": -28,                                      # a koi slips under a pad: a small rising bloop and a hint of splash
+                "layers": [{"wave": "tri", "f": [300, 640], "glide": 0.045, "at": 0.0, "len": 0.22, "a": 0.004, "tau": 0.06, "fc": 1500, "gain": 1.0},
+                           {"wave": "noise", "at": 0.0, "len": 0.12, "hann": True, "fc": 1800, "gain": 0.12, "seed": 31}],
+                "tail": {"delay": 0.09, "fb": 0.3, "taps": 2}},
+    "plop_out": {"form": "hit", "db": -30,                                     # it comes out: lower, rounder, a longer swish
+                 "layers": [{"wave": "tri", "f": [220, 470], "glide": 0.06, "at": 0.0, "len": 0.3, "a": 0.006, "tau": 0.08, "fc": 1100, "gain": 1.0},
+                            {"wave": "noise", "at": 0.02, "len": 0.25, "hann": True, "fc": 1400, "gain": 0.12, "seed": 32}],
+                 "tail": {"delay": 0.1, "fb": 0.3, "taps": 2}},
     "wheels": {"form": "follow", "db": -33, "control": "tram_speed", "smooth": 0.8,   # rumble and rail joints, as loud as the tram is fast
                "layers": [{"fc": 170, "gain": 1.0, "seed": 5}, {"fc": 520, "gain": 0.5, "seed": 6, "power": 2.0}],
                "clack": {"spacing": 3.0, "fc": 650, "tau": 0.018, "gain": 0.8}},
@@ -209,6 +220,8 @@ def mix(scene, tl, kinds=None):
         e = ev[en]
         for spec in specs if isinstance(specs, list) else [specs]:
             kind = kinds[spec["kind"]]
+            if "pitch" in spec:                                                 # one pitch for this event (a koi's own plop)
+                kind = {**kind, "cycle": [spec["pitch"] * c for c in kind.get("cycle", [1.0])]}
             if spec["when"] == "continuous":
                 x = follow(kind, tl)
                 place(buf, x, 0)

@@ -2,11 +2,12 @@
 
     nice -n 19 .venv/bin/python svg/koi_swim.py [--size full|half] [--frames 0:720 | 0,120,240] [--shimmer] [--outdir work/koi-swim]
     nice -n 19 .venv/bin/python svg/koi_swim.py --search           # start offsets that keep the school apart
+    nice -n 19 .venv/bin/python svg/koi_swim.py --timeline work/koi-swim/timeline.json   # the events (pads, sound), no rendering
     nice -n 19 .venv/bin/python svg/koi_swim.py --report          # when each koi is on a pad, speed, depth
 
 Frames are posed by index f = 0..719 (frame 720 == frame 0, the seam); the file number is f + 1 (0001.png = f 0).
 Writes <outdir>/frames/####.png, <outdir>/passes/I####.png (0 water, 2 koi, 3 pad/lotus; water where a strong highlight
-crosses a koi), <outdir>/passes/N####.png (koi normals, 0 elsewhere) and <outdir>/camera.json.
+crosses a koi), <outdir>/passes/N####.png (koi normals, 0 elsewhere) and <outdir>/camera.json (also in passes/, where clip.py reads it).
 The still of svg/pond_bg.py is the same look; this file only moves the koi (the look functions are imported from there).
 """
 import argparse
@@ -24,9 +25,7 @@ import kit  # noqa: E402
 import koi_pond as kp  # noqa: E402
 import pond_bg as pb  # noqa: E402
 
-# ============================================================== the timeline (everything that moves, in one place)
-FPS = 24
-LOOP = 720                      # frames: 30 s. Every cycle below is a whole number per loop, so frame LOOP == frame 0.
+# ---------------------------------------------------------------- the look: the slant, the pads, the koi themselves
 
 # The water is seen at a slant. Measured on the isolated pads of work/svg-koi/ref-material.png (see README of M2 / the report):
 #   squash q(y) = pad height / pad width = q0 + q1*y   (0.50 at the top, 0.76 at the bottom; r = 0.84 over 14 pads)
@@ -50,7 +49,7 @@ PADS = {
 # Screen: y from Y by the perspective above, x = 540 + (X - 540)*s(y), size x s(y), screen-vertical x q(y) about the koi centre.
 # So a far koi is smaller, flatter and moves slower on screen than a near one at the same pond speed.
 #
-# each koi: its closed path, how often it goes round, how many tail beats, how deep it swims.
+# each koi: what it looks like and its closed path (what it does in time is in SWIM, in the timeline below).
 #   L       body length in pond units (= screen px when it swims across the screen at mid-height)
 #   path    shape "ellipse" | "bean" (kidney, bean = how much) | "eight" (figure 8); cx, cy = where the path's centre lies on
 #           the SCREEN (px); rx, ry = radii in pond units (ry looks like ry*s*q on screen: ~0.63*ry at mid-height); tilt in degrees;
@@ -60,44 +59,48 @@ PADS = {
 #   depth   (middle, swing, cycles per loop, start): 0 shallow .. 1 deep. The bands do not overlap, so deeper koi are always drawn first.
 #   wash    how much of the depth look (bluer, blurrier, dimmer) it gets: 1 = full, less for the pale koi so it does not turn into a ghost
 #   under   the pads it passes under
-KOI = [
+KOI_LOOK = [
     dict(name="orange-big", pattern="orange", L=205, seed=31, bend=0.5, wash=1.0,
-         path=dict(shape="bean", cx=560, cy=700, rx=200, ry=330, tilt=8, bean=0.30, start=0.919),
-         laps=1, speed_wobble=0.012, beats=22, turn_beats=2,
-         depth=(0.15, 0.04, 1, 0.00), under=[]),
+         path=dict(shape="bean", cx=560, cy=700, rx=200, ry=330, tilt=8, bean=0.3, start=0.919)),
     dict(name="pale", pattern="pale", L=165, seed=25, bend=0.4, wash=0.45,
-         path=dict(shape="bean", cx=690, cy=560, rx=230, ry=200, tilt=5, bean=0.35, start=0.334),
-         laps=1, speed_wobble=0.015, beats=20, turn_beats=2,
-         depth=(0.27, 0.04, 2, 0.10), under=[]),
+         path=dict(shape="bean", cx=690, cy=560, rx=230, ry=200, tilt=5, bean=0.35, start=0.334)),
     dict(name="kohaku-left", pattern="kohaku", L=180, seed=23, bend=0.7, wash=1.0,
-         path=dict(shape="eight", cx=300, cy=790, rx=230, ry=200, tilt=0, bean=0, start=0.519),
-         laps=1, speed_wobble=0.012, beats=28, turn_beats=3,
-         depth=(0.39, 0.04, 2, 0.25), under=["left-low", "left-mid"]),
+         path=dict(shape="eight", cx=300, cy=790, rx=230, ry=200, tilt=0, bean=0, start=0.519)),
     dict(name="orange-small", pattern="orange", L=150, seed=26, bend=-0.4, wash=1.0,
-         path=dict(shape="ellipse", cx=360, cy=600, rx=150, ry=220, tilt=0, bean=0, start=0.160),
-         laps=2, speed_wobble=0.012, beats=30, turn_beats=2,
-         depth=(0.51, 0.04, 1, 0.40), under=[]),
+         path=dict(shape="ellipse", cx=360, cy=600, rx=150, ry=220, tilt=0, bean=0, start=0.16)),
     dict(name="orange-right", pattern="orange", L=186, seed=22, bend=-0.5, wash=1.0,
-         path=dict(shape="ellipse", cx=720, cy=830, rx=250, ry=330, tilt=0, bean=0, start=0.597),
-         laps=1, speed_wobble=0.012, beats=26, turn_beats=2,
-         depth=(0.62, 0.04, 1, 0.50), under=["right-mid", "right-low"]),
+         path=dict(shape="ellipse", cx=720, cy=830, rx=250, ry=330, tilt=0, bean=0, start=0.597)),
     dict(name="kohaku-top", pattern="kohaku", L=165, seed=24, bend=-0.6, wash=1.0,
-         path=dict(shape="bean", cx=470, cy=440, rx=260, ry=200, tilt=-8, bean=-0.35, start=0.727),
-         laps=2, speed_wobble=0.012, beats=34, turn_beats=3,
-         depth=(0.73, 0.04, 1, 0.75), under=["top-left"]),
+         path=dict(shape="bean", cx=470, cy=440, rx=260, ry=200, tilt=-8, bean=-0.35, start=0.727)),
     dict(name="gold", pattern="gold", L=170, seed=27, bend=0.5, wash=0.8,
-         path=dict(shape="ellipse", cx=500, cy=1060, rx=150, ry=130, tilt=0, bean=0, start=0.889),
-         laps=2, speed_wobble=0.012, beats=24, turn_beats=2,
-         depth=(0.84, 0.04, 2, 0.30), under=[]),
+         path=dict(shape="ellipse", cx=500, cy=1060, rx=150, ry=130, tilt=0, bean=0, start=0.889)),
     dict(name="ink", pattern="ink", L=195, seed=28, bend=0.5, wash=1.0,
-         path=dict(shape="bean", cx=520, cy=940, rx=270, ry=280, tilt=-5, bean=0.30, start=0.295),
-         laps=1, speed_wobble=0.012, beats=21, turn_beats=2,
-         depth=(0.94, 0.03, 1, 0.60), under=["low-right-a", "low-right-b"]),
+         path=dict(shape="bean", cx=520, cy=940, rx=270, ry=280, tilt=-5, bean=0.3, start=0.295)),
 ]
 
 # background life (--shimmer): the background's own highlights drift by a slow periodic displacement (px at full size).
 SHIMMER = dict(amp=4.0, cycles=(1, 2, 3), twinkle=0.12, wavelength=(330, 210, 140))
-# ================================================================================================================
+
+# ============ the timeline: what moves, and when (30 s loop, 24 fps) ============
+FPS, LOOP = 24, 720      # frames; every cycle is a whole number per loop: frame 720 == 0
+# per koi: laps | wobble of its pace | tail beats | extra beats in turns | depth (middle,
+# swing, cycles per loop, start: 0 shallow .. 1 deep) | the lily pads it slips under
+SWIM = {
+    "orange-big":   (1, .012, 22, 2, (.15,.04,1,.0)),
+    "pale":         (1, .015, 20, 2, (.27,.04,2,.1)),
+    "kohaku-left":  (1, .012, 28, 3, (.39,.04,2,.25), "left-low left-mid"),
+    "orange-small": (2, .012, 30, 2, (.51,.04,1,.4)),
+    "orange-right": (1, .012, 26, 2, (.62,.04,1,.5), "right-mid right-low"),
+    "kohaku-top":   (2, .012, 34, 3, (.73,.04,1,.75), "top-left"),
+    "gold":         (2, .012, 24, 2, (.84,.04,2,.3)),
+    "ink":          (1, .012, 21, 2, (.94,.03,1,.6), "low-right-a low-right-b"),
+}
+# ====================================================================
+KOI = []
+for _k in KOI_LOOK:
+    _laps, _wobble, _beats, _turn, _depth, *_under = SWIM[_k["name"]]
+    KOI.append(dict(_k, laps=_laps, speed_wobble=_wobble, beats=_beats, turn_beats=_turn, depth=_depth,
+                    under=_under[0].split() if _under else []))
 
 W, H = pb.W, pb.H
 TAU = 2 * math.pi
@@ -410,6 +413,68 @@ def save_frame(out, f, img, ids, n8):
     Image.fromarray(n8).save(os.path.join(out, "passes", "N%04d.png" % n))
 
 
+def timeline(min_frames=10, merge_gap=24):
+    """The events of the loop as json (frames 0-based, end exclusive), in the format blender/tram_stop.py writes, for the code panel
+    (encode.SceneCodePanel) and the sound (sound.py). A koi is "under a pad" while its centre is on the pad mask (stretches closer than
+    `merge_gap` frames join, shorter than `min_frames` are dropped): `under_<koi>` (`_2`, `_3` for its later stretches) from slipping
+    under to coming out, `out_<koi>` (`_2`..) for the moment it comes out. A stretch over the seam is cut in two: `under_<koi>` is the part
+    after frame 0 and `into_<koi>` the moment it slips under before the seam. Also the school's speed per frame (screen px, mean over koi)."""
+    pad = pb.load_mask(pb.load_bg())
+    ev, count = [], {}
+
+    def add(name, a, b):
+        ev.append({"name": name, "start": int(a), "end": int(b)})
+
+    def nth(base, kn):
+        count[(base, kn)] = count.get((base, kn), 0) + 1
+        n = count[(base, kn)]
+        return f"{base}_{kn}" + ("" if n == 1 else f"_{n}")
+
+    xy = {}
+    for k in KOI:
+        pts = np.array([[pose(k, f)["cx"], pose(k, f)["cy"]] for f in range(LOOP)])
+        xy[k["name"]] = pts
+        on = np.array([bool(pad[int(min(H - 1, max(0, y))), int(min(W - 1, max(0, x)))]) for x, y in pts])
+        runs, f = [], 0
+        while f < LOOP:                                  # circular runs of "on", as (start, end) with end possibly past LOOP
+            if on[f] and not on[f - 1]:
+                g = f
+                while on[g % LOOP]:
+                    g += 1
+                runs.append([f, g])
+                f = g
+            else:
+                f += 1
+        if on.all():
+            runs = [[0, LOOP]]
+        merged = []
+        for r in runs:
+            if merged and r[0] - merged[-1][1] <= merge_gap:
+                merged[-1][1] = r[1]
+            else:
+                merged.append(r)
+        if len(merged) > 1 and merged[0][0] + LOOP - merged[-1][1] <= merge_gap:
+            merged[0][0] = merged[-1][0] - LOOP
+            merged.pop()
+        for a, b in merged:
+            if b - a < min_frames:
+                continue
+            if a < 0:                                    # begins before frame 0: the seam cuts it
+                a += LOOP
+                b += LOOP
+            if b > LOOP:
+                add(nth("into", k["name"]), a, min(LOOP, a + 12))
+                if b - LOOP > 0:
+                    add(nth("under", k["name"]), 0, b - LOOP)
+                    add(nth("out", k["name"]), b - LOOP, min(LOOP, b - LOOP + 12))
+            else:
+                add(nth("under", k["name"]), a, b)
+                add(nth("out", k["name"]), b, min(LOOP, b + 12))
+    ev.sort(key=lambda e: (e["start"], e["name"]))
+    speed = [float(np.mean([np.hypot(*(xy[n][(f + 1) % LOOP] - xy[n][f])) for n in xy])) for f in range(LOOP)]
+    return {"fps": FPS, "frames": LOOP, "events": ev, "school_speed": [round(v, 4) for v in speed]}
+
+
 def report(stage):
     """Per koi: lap pace, how long its centre is on a pad, depth range, the pads it was meant to pass under."""
     print(f"loop {LOOP} frames = {LOOP/FPS:.0f} s at {FPS} fps")
@@ -483,10 +548,15 @@ def main():
     ap.add_argument("--shimmer", action="store_true", help="the background's highlights drift (variant, off by default)")
     ap.add_argument("--outdir", default=os.path.join(pb.HERE, "..", "work", "koi-swim"))
     ap.add_argument("--report", action="store_true")
+    ap.add_argument("--timeline", help="write the events of the loop (json) to this path; renders nothing")
     ap.add_argument("--search", action="store_true", help="search start offsets, print them, render nothing")
     a = ap.parse_args()
     if a.search:
         search_starts()
+        return
+    if a.timeline:
+        os.makedirs(os.path.dirname(os.path.abspath(a.timeline)), exist_ok=True)
+        json.dump(timeline(), open(a.timeline, "w"), indent=1)
         return
     st = Stage(a.size, a.shimmer)
     if a.report:
@@ -494,6 +564,8 @@ def main():
         return
     os.makedirs(a.outdir, exist_ok=True)
     json.dump(kp.CAMERA, open(os.path.join(a.outdir, "camera.json"), "w"))
+    os.makedirs(os.path.join(a.outdir, "passes"), exist_ok=True)
+    json.dump(kp.CAMERA, open(os.path.join(a.outdir, "passes", "camera.json"), "w"))    # where clip.py looks for it
     fr = parse_frames(a.frames)
     t0 = time.time()
     for n, f in enumerate(fr):

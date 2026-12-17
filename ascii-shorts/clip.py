@@ -29,16 +29,34 @@ HDR_SCALE = 8.0                         # blender/lotus.py writes linear luminan
 
 
 def load_clip(path):
-    """Video -> uint8 frames cropped to the picture's 3:4, at the video's own resolution. Kept as
-    uint8 (the video's own precision): every render worker loads its own copy."""
+    """Video -> uint8 frames cropped to the picture's 3:4, at the video's own resolution (the video's own
+    precision). Decoded once into a .npy next to the video and memory-mapped, like the passes: every render
+    worker shares the same pages (a 1080x1440 clip of 720 frames is 3.4 GB; one copy per worker ran out of RAM)."""
     st = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
                                              "stream=width,height,r_frame_rate", "-of", "json", str(path)]))["streams"][0]
     w, h = st["width"], st["height"]
     n, d = map(int, st["r_frame_rate"].split("/"))
     cw, ch = (h * PW // PH, h) if w * PH > h * PW else (w, w * PH // PW)
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"crop={cw}:{ch}", "-f", "rawvideo",
-                          "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(-1, ch, cw, 3), n / d
+    cache = path.with_name(f"{path.stem}-rgb.npy")
+    if not cache.exists() or cache.stat().st_mtime < path.stat().st_mtime:
+        size = ch * cw * 3
+        p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"crop={cw}:{ch}", "-f", "rawvideo",
+                              "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+        count = 0
+        tmp = cache.with_suffix(".part")
+        with open(tmp, "wb") as f:
+            while len(buf := p.stdout.read(size)) == size:
+                f.write(buf)
+                count += 1
+        if p.wait():
+            raise subprocess.CalledProcessError(p.returncode, "ffmpeg")
+        raw = np.memmap(tmp, np.uint8, "r", shape=(count, ch, cw, 3))
+        a = np.lib.format.open_memmap(cache, "w+", np.uint8, raw.shape)
+        for k in range(0, len(raw), 32):
+            a[k:k + 32] = raw[k:k + 32]
+        a.flush(); del a, raw
+        tmp.unlink()
+    return np.load(cache, mmap_mode="r"), n / d
 
 
 def load_pngs(folder, prefix, shape, dtype, depth=()):
