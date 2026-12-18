@@ -62,5 +62,6 @@ ffmpeg -i work/<scene>/silent.mp4 -i work/<scene>/sound.wav -c:v copy -c:a aac -
 Numbers to report: frame count and length; for a loop, last → first frame difference against the usual step, on the frames
 and on the mp4; loudness (ffmpeg `ebur128`); ids and normals lining up on two frames; memory peak; tests passing.
 
-Deliver with it: three title ideas and a short description in Korean, and one line on the mood of music that fits. Copy the
+Deliver with it: three title ideas in the channel's form, `import <scene>` (one or two
+lowercase words with an underscore, such as `import koi_pond`), a short description in Korean, and one line on the mood of music that fits. Copy the
 scene's pictures (picture, edits, `picture.json`) to `keep/<scene>/`: a generated picture cannot be made again.
