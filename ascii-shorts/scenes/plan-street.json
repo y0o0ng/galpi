@@ -1,0 +1,10 @@
+{
+  "clip": "clip.mp4",
+  "seamless": true,
+  "focus": [0.5, 0.5],
+  "look": {
+    "bright_sat": 0,
+    "objects": {"1": "sky", "2": "object", "3": "foliage", "4": "wall", "5": "building", "6": "hero", "7": "ground"},
+    "normals": {"facing": 0.35, "direction": 0.6}
+  }
+}
