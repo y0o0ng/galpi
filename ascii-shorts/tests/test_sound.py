@@ -75,6 +75,7 @@ class Sound(unittest.TestCase):
 
     def test_every_kind_renders_at_its_level(self):
         t = json.loads((ROOT / "work/tram-stop/timeline.json").read_text()) if (ROOT / "work/tram-stop/timeline.json").exists() else tl(speed=[1.0] * FRAMES)
+        t = {**t, "wind": t.get("wind", [1.0] * t["frames"])}                     # the control of plan-street's wind (a follow kind)
         for name, k in sound.KINDS.items():
             x = {"hit": lambda: sound.hit(k), "bed": lambda: sound.bed(k, FRAMES, FPS), "follow": lambda: sound.follow(k, t)}[k["form"]]()
             self.assertTrue(np.isfinite(x).all(), name)

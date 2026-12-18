@@ -1,0 +1,114 @@
+{
+ "clip": "clip.mp4",
+ "seamless": true,
+ "focus": [
+  0.5,
+  0.5
+ ],
+ "look": {
+  "bright_sat": 0.6,
+  "normals": {
+   "facing": 0.35,
+   "direction": 0.6
+  },
+  "gain": 2.1,
+  "stroke": 0.45,
+  "dot": 0,
+  "bg": 0.0,
+  "edge_pct": 86,
+  "edge_max": 0.7,
+  "adapt": {
+   "dark": 0.2,
+   "light": 0.5,
+   "sigma": 8
+  },
+  "styles": {
+   "sky": {
+    "glyphs": " .'`"
+   },
+   "foliage": {
+    "glyphs": " .+*xX%@",
+    "shape": {
+     "signal": "form",
+     "contrast": 0.02,
+     "form_min": 0.5
+    }
+   },
+   "wall": {
+    "glyphs": " .-=+#"
+   },
+   "ground": {
+    "glyphs": " .-=\u2261"
+   },
+   "hero": {
+    "glyphs": " .:;+rcvixtJoX%$BW",
+    "shape": {
+     "signal": "form",
+     "contrast": 0.02,
+     "form_min": 0.5
+    }
+   },
+   "building": {
+    "glyphs": " .:+x#%"
+   },
+   "object": {
+    "glyphs": " .:;+rcvixtJoX%$BW",
+    "shape": {
+     "signal": "form",
+     "contrast": 0.02,
+     "form_min": 0.5
+    }
+   }
+  },
+  "objects": {
+   "1": "sky",
+   "2": "object",
+   "3": "foliage",
+   "4": "wall",
+   "5": "building",
+   "6": "hero",
+   "7": "ground"
+  }
+ },
+ "panel": {
+  "title": "svg/plan_street.py",
+  "timeline": "work/plan-street-test/timeline.json",
+  "segments": [
+   {
+    "file": "svg/plan_street.py",
+    "from": "tl = Timeline(",
+    "to": "# ============ end of the timeline"
+   }
+  ],
+  "live": {
+   "office_cross": {
+    "line": "office.cross",
+    "tag": "office worker walks",
+    "delay": 6
+   },
+   "office_stop": {
+    "line": "office.stop",
+    "tag": "stops under the tree"
+   },
+   "office_look_up": {
+    "line": "office.look_up",
+    "tag": "looks up"
+   },
+   "office_petals_land": {
+    "line": "office.petals_land",
+    "tag": "petals land",
+    "hold": 20
+   },
+   "gust_3": {
+    "line": "tl.gust(at=16.5",
+    "tag": "gust"
+   },
+   "dawn": {
+    "line": "fade(to=\"day\"",
+    "tag": "dawn",
+    "hold": 44
+   }
+  },
+  "fixed": true
+ }
+}

@@ -24,7 +24,7 @@ Adding a kind is adding an entry here and naming it in the scene file's "sound" 
 
 Scene file section:
 "sound": {"events": {"<timeline event>": {"kind": "<KINDS key>", "when": "start" | "repeat" | "continuous", "offset": frames, "pitch": x}  (or a list of them)},
-          "beds": ["<KINDS key>", ...], "ceiling_db": -1}
+          "beds": ["<KINDS key>", ...], "ceiling_db": -1, "lufs": -25 (optional: the whole mix raised to this integrated loudness)}
 `repeat` = at the event's start and every `period` frames after it until its end (the lamps flip: one ding per flip).
 Whatever would ring past the end of the loop wraps to its start, like the beds.
 """
@@ -77,6 +77,46 @@ KINDS = {
     "wheels": {"form": "follow", "db": -33, "control": "tram_speed", "smooth": 0.8,   # rumble and rail joints, as loud as the tram is fast
                "layers": [{"fc": 170, "gain": 1.0, "seed": 5}, {"fc": 520, "gain": 0.5, "seed": 6, "power": 2.0}],
                "clack": {"spacing": 3.0, "fc": 650, "tau": 0.018, "gain": 0.8}},
+    # ---- plan-street (a lane under cherry trees): footsteps, the street lamp, the wind that follows the gusts. Candidates a/b/c differ
+    # on purpose (soft / gritty / dark); the scene file names the one in use.
+    "step_soft_a": {"form": "hit", "db": -27,                                  # a soft sole on a carpet of petals: a low thump and a brief scuff
+                    "layers": [{"wave": "tri", "f": [120, 70], "glide": 0.03, "at": 0.0, "len": 0.16, "a": 0.004, "tau": 0.045, "fc": 320, "gain": 1.0},
+                               {"wave": "noise", "at": 0.0, "len": 0.07, "hann": True, "fc": 1100, "gain": 0.35, "seed": 31},
+                               {"wave": "noise", "at": 0.01, "len": 0.05, "hann": True, "fc": 2500, "gain": 0.1, "seed": 32}],
+                    "tail": {"delay": 0.09, "fb": 0.2, "taps": 2}},
+    "step_soft_b": {"form": "hit", "db": -27,                                  # dry grit: heel tick, a scrape, a toe tick (brighter, thinner)
+                    "layers": [{"wave": "tri", "f": [140, 85], "glide": 0.025, "at": 0.0, "len": 0.1, "a": 0.003, "tau": 0.03, "fc": 450, "gain": 0.7},
+                               {"wave": "noise", "at": 0.0, "len": 0.03, "hann": True, "fc": 3000, "gain": 0.5, "seed": 33},
+                               {"wave": "noise", "at": 0.06, "len": 0.06, "hann": True, "fc": 2200, "gain": 0.3, "seed": 34},
+                               {"wave": "noise", "at": 0.12, "len": 0.03, "hann": True, "fc": 2800, "gain": 0.22, "seed": 35}],
+                    "tail": {"delay": 0.1, "fb": 0.15, "taps": 2}},
+    "step_soft_c": {"form": "hit", "db": -27,                                  # a padded thud: low, rounder, longer, a little room
+                    "layers": [{"wave": "tri", "f": [95, 55], "glide": 0.05, "at": 0.0, "len": 0.26, "a": 0.008, "tau": 0.08, "fc": 220, "gain": 1.0},
+                               {"wave": "noise", "at": 0.0, "len": 0.1, "hann": True, "fc": 600, "gain": 0.25, "seed": 36}],
+                    "tail": {"delay": 0.12, "fb": 0.25, "taps": 3}},
+    "lamp_on_a": {"form": "hit", "db": -26, "anchor": 0.0,                     # the relay clicks, again at the two flickers, a mains hum swells in
+                  "layers": [{"wave": "noise", "at": 0.0, "len": 0.012, "hann": True, "fc": 2500, "gain": 0.9, "seed": 41},
+                             {"wave": "tri", "f": 80, "at": 0.0, "len": 0.12, "a": 0.003, "tau": 0.03, "fc": 300, "gain": 0.6},
+                             {"wave": "noise", "at": 0.2, "len": 0.01, "hann": True, "fc": 2500, "gain": 0.5, "seed": 42},
+                             {"wave": "noise", "at": 0.42, "len": 0.01, "hann": True, "fc": 2500, "gain": 0.4, "seed": 43},
+                             {"wave": "tri", "f": 100, "at": 0.15, "len": 0.8, "a": 0.2, "tau": 0.35, "fc": 500, "gain": 0.5}],
+                  "tail": {"delay": 0.1, "fb": 0.25, "taps": 2}},
+    "lamp_on_b": {"form": "hit", "db": -26, "anchor": 0.0,                     # a low thunk and a ballast whine that rises while the lamp warms
+                  "layers": [{"wave": "tri", "f": [100, 60], "glide": 0.03, "at": 0.0, "len": 0.2, "a": 0.003, "tau": 0.05, "fc": 300, "gain": 0.9},
+                             {"wave": "tri", "f": [180, 520], "glide": 0.3, "at": 0.05, "len": 0.85, "a": 0.1, "tau": 0.35, "fc": 700, "gain": 0.35}],
+                  "tail": {"delay": 0.12, "fb": 0.25, "taps": 2}},
+    "lamp_on_c": {"form": "hit", "db": -29, "anchor": 0.0,                     # three thin ticks, then a faint glassy shimmer (the filament)
+                  "layers": [{"wave": "noise", "at": 0.0, "len": 0.008, "hann": True, "fc": 2600, "gain": 0.8, "seed": 44},
+                             {"wave": "noise", "at": 0.2, "len": 0.008, "hann": True, "fc": 2600, "gain": 0.6, "seed": 45},
+                             {"wave": "noise", "at": 0.42, "len": 0.008, "hann": True, "fc": 2600, "gain": 0.5, "seed": 46},
+                             {"wave": "tri", "f": 1480, "at": 0.42, "len": 0.65, "a": 0.05, "tau": 0.3, "fc": 2000, "gain": 0.15}],
+                  "tail": {"delay": 0.12, "fb": 0.3, "taps": 2}},
+    "lane_wind_a": {"form": "follow", "db": -44, "control": "wind", "smooth": 1.5,  # air along a lane, louder in the gusts the petals ride on
+                    "layers": [{"fc": 350, "gain": 1.0, "seed": 51}, {"fc": 1100, "gain": 0.35, "seed": 52, "power": 1.5}]},
+    "lane_wind_b": {"form": "follow", "db": -46, "control": "wind", "smooth": 1.5,  # higher: wind in leaves, a hiss that grows with the gust
+                    "layers": [{"fc": 800, "gain": 1.0, "seed": 53}, {"fc": 2400, "gain": 0.5, "seed": 54, "power": 1.8}]},
+    "lane_wind_c": {"form": "follow", "db": -42, "control": "wind", "smooth": 2.0,  # darker: a low rumble between the walls, hardly any hiss
+                    "layers": [{"fc": 180, "gain": 1.0, "seed": 55}, {"fc": 450, "gain": 0.5, "seed": 56, "power": 1.3}]},
 }
 
 
@@ -236,6 +276,8 @@ def mix(scene, tl, kinds=None):
                 place(buf, x, t - kind.get("anchor", 0.0))
                 at.append(round(t * tl["fps"]))
             rep.append({"source": en, "kind": spec["kind"], "form": "hit", "rms_db": round(active_rms_db(x), 1), "at": at})
+    if "lufs" in cfg:                                                           # optional: the whole mix raised to this integrated loudness
+        buf = to_lufs(buf, cfg["lufs"], cfg.get("ceiling_db", -1.0))
     return limit(buf, cfg.get("ceiling_db", -1.0)), rep
 
 
@@ -248,6 +290,20 @@ def limit(x, ceiling_db):
     y = x.copy()
     y[over] = np.sign(x[over]) * (k + (c - k) * np.tanh((a[over] - k) / (c - k)))
     return y
+
+
+def to_lufs(x, target, ceiling_db=-1.0):
+    """x scaled (before the limiter) so that limit(x) measures `target` LUFS integrated (ffmpeg ebur128); a few passes because the limiter bends peaks."""
+    import tempfile
+    g = 1.0
+    with tempfile.TemporaryDirectory() as d:
+        for _ in range(4):
+            write_wav(pathlib.Path(d) / "m.wav", limit(x * g, ceiling_db))
+            diff = target - loudness(pathlib.Path(d) / "m.wav")["lufs"]
+            if abs(diff) < 0.05:
+                break
+            g *= 10 ** (diff / 20)
+    return x * g
 
 
 def write_wav(path, x):

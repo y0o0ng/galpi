@@ -25,23 +25,23 @@ from street_timeline import Timeline  # noqa: E402
 from street_lane import LANE  # noqa: E402
 
 # ============ the timeline: what happens, and when (24 s loop, 24 fps) ============
-tl = Timeline(seconds=24, fps=24)
-tl.gust(at=0.0, strength=0.8)                         # a stream of petals, it comes round from 23 s: no seam
-student = tl.walker("student", lane=LANE)             # by day: a schoolchild comes out from behind the wall and the pole
-student.cross(at=0.6, start_x=905, end_x=-60, speed=1.2)   # walks along the lane, toward us, getting bigger
+tl = Timeline(seconds=24, fps=24)                       # a 24 s loop
+tl.gust(at=0.0, strength=0.8)                           # petals blow (from 23 s)
+student = tl.walker("student", lane=LANE)               # by day: a schoolchild
+student.cross(at=0.6, start_x=905, end_x=-60, speed=1.2)   # walks the lane
 tl.gust(at=5.0, strength=0.6)
-tl.daylight.fade(to="night", start=6.5, end=10.5)     # the sun goes
-tl.lamp.on(at=8.5)                                    # the street lamp
-tl.windows.on(at=8.8)                                 # the upper windows
-tl.vending.on(at=9.0)                                 # the vending machine
-tl.daylight.hold("night", 10.5, 18.5)                 # night
-office = tl.walker("office", lane=LANE)               # by night: someone coming home along the lane
+tl.daylight.fade(to="night", start=6.5, end=10.5)       # the sun goes
+tl.lamp.on(at=8.5)                                      # street lamp
+tl.windows.on(at=8.8)                                   # upper windows
+tl.vending.on(at=9.0)                                   # vending machine
+tl.daylight.hold("night", 10.5, 18.5)                   # night
+office = tl.walker("office", lane=LANE)                 # by night: coming home
 office.cross(at=10.1, start_x=905, end_x=-60)
-office.stop(x=590, hold=1.8)                          # under the blossoms
-office.look_up(at=14.9, until=15.9)                   # looks up at them
-office.petals_land(at=15.2, n=3)                      # petals come down on the shoulders
+office.stop(x=590, hold=1.8)                            # under the blossoms
+office.look_up(at=14.9, until=15.9)                     # looks up at them
+office.petals_land(at=15.2, n=3)                        # petals on the shoulders
 tl.gust(at=16.5, strength=0.7)
-tl.daylight.fade(to="day", start=18.5, end=23.0)      # dawn
+tl.daylight.fade(to="day", start=18.5, end=23.0)        # dawn
 tl.lamp.off(at=20.5)
 tl.windows.off(at=20.8)
 tl.vending.dim(at=21.5)
@@ -193,6 +193,21 @@ class Street:
         return rgb8, ids, nrm
 
 
+# ---------------------------------------------------------------- the events for the panel and the sound
+def timeline_json():
+    """tl.events() plus what the sound needs: one event per footfall (`<walker>_step_<n>`, at the instant a foot leaves the ground,
+    which is when the other one lands) and "wind", one value per frame (0.25 calm + the gusts' envelope, the same Wind the petals use)."""
+    out = tl.events()
+    for n, w in tl.walkers.items():
+        for k, (t, c, foot) in enumerate(w.kicks()):
+            f = int(round(t * tl.fps)) % tl.frames
+            out["events"].append({"name": "%s_step_%d" % (n, k + 1), "start": f, "end": f + 2})
+    out["events"].sort(key=lambda e: (e["start"], e["name"]))
+    wind = pt.Wind(tl.wind_gusts, tl.seconds)
+    out["wind"] = [round(0.25 + 0.75 * wind.envelope(f / tl.fps), 4) for f in range(tl.frames)]
+    return out
+
+
 # ---------------------------------------------------------------- output
 _S = None
 
@@ -233,7 +248,7 @@ def main():
     a = ap.parse_args()
     if a.timeline:
         os.makedirs(os.path.dirname(os.path.abspath(a.timeline)), exist_ok=True)
-        json.dump(tl.events(), open(a.timeline, "w"), indent=1)
+        json.dump(timeline_json(), open(a.timeline, "w"), indent=1)
         return
     if a.report:
         for n, w in tl.walkers.items():
