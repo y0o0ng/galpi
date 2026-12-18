@@ -24,7 +24,7 @@
 - 엔진(`analyze.py`·`scene.py`·`animate.py`, 12-10) — `koi-pond-hero`와 그림 생성 규칙의 출처.
 - 코드 장면(`effects.py`, 12-11) — 밤 편집으로 빛 찾기(`lightmap.py`)와 효과 부품(노을·신호·불빛)의 출처. 생성 그림 갈래가 밤 장면을 할 때 옮겨 온다.
 
-**채널 (2026-12-18)**: 아이디 `tmp.py`. 게시물 제목은 `import <장면>`(예: `import koi_pond`, `import tram_stop`, `import cherry_street`). 배경 그림을 이미지 AI로 만드는 장면이 있으니 "코드로 그렸다"고 쓰지 않는다(`rendered in python`은 맞다).
+**채널 (2026-12-18)**: 아이디 `tmp.py`. 게시물 제목은 `import <장면>`(예: `import koi_pond`, `import tram_stop`, `import cherry_street`). 캡션은 제목과 해시태그(5개까지)뿐이고 설명은 쓰지 않는다(주인 2026-12-19). 첫 게시물은 `import tram_stop`(2026-12-19, 인스타). 배경 그림을 이미지 AI로 만드는 장면이 있으니 "코드로 그렸다"고 쓰지 않는다(`rendered in python`은 맞다).
 
 **레퍼런스 위치**: 주인이 `~/다운로드/<MM.DD>/`에 날짜별 폴더로 넣는다(화면 녹화·이미지). 새 폴더가 있으면 여기부터 본다. 원본은 저장소에 넣지 않는다.
 

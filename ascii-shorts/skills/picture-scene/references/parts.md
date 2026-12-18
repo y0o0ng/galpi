@@ -63,5 +63,5 @@ Numbers to report: frame count and length; for a loop, last → first frame diff
 and on the mp4; loudness (ffmpeg `ebur128`); ids and normals lining up on two frames; memory peak; tests passing.
 
 Deliver with it: three title ideas in the channel's form, `import <scene>` (one or two
-lowercase words with an underscore, such as `import koi_pond`), a short description in Korean, and one line on the mood of music that fits. Copy the
+lowercase words with an underscore, such as `import koi_pond`), up to five hashtags (the caption is only the title and the tags), and one line on the mood of music that fits. Copy the
 scene's pictures (picture, edits, `picture.json`) to `keep/<scene>/`: a generated picture cannot be made again.
