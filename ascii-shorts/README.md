@@ -13,7 +13,7 @@
 |---|---|---|---|---|
 | 블렌더 주인공 | 코드로 지은 3D 주인공 하나, 렌더 패스(HDR·법선·물체 번호) | 아스키 | `out/lotus3d-v5.mp4` | 주인공 파이프라인 — 블렌더 |
 | 복셀 디오라마 | 코드로 지은 복셀 장면 + 사건 시간표 | 복셀 렌더 그대로 | `out/tram-stop-v1.mp4` | 복셀 디오라마, 스킬 `skills/voxel-diorama/` |
-| 생성 그림 + 코드 움직임 | 생성 그림 한 장(입구 `picture.py`: 재질 지도·빛 없는 편집·원근·빛 분리) + 부품으로 짓는 움직임(SVG 붕어, `svg/water.py`) | 아스키 | `out/koi-calm-v1.mp4` | 생성 그림 + SVG 붕어 연못 |
+| 생성 그림 + 코드 움직임 | 생성 그림 한 장(입구 `picture.py`: 재질 지도·빛 없는 편집·원근·빛 분리) + 부품으로 짓는 움직임(SVG 붕어, `svg/water.py`) | 아스키 | `out/koi-calm-v1.mp4` | 생성 그림 + SVG 붕어 연못, 기획자 스킬 `skills/picture-scene/`(초안, 미시험) |
 
 **공유 도구**
 - 아스키 렌더러(`ascii.py`·`raster.py`·`materials.py`·`encode.py`의 패널) — 블렌더 주인공과 생성 그림 갈래의 출력.
