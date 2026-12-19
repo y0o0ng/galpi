@@ -64,6 +64,7 @@ LAMP_H = (1200.0 - 60.0) / ((1200.0 - LANE.yh) / LANE.hc)   # the lamp head's he
 W, H = ss.FW, ss.FH
 DAY_AMB, NIGHT_AMB = np.array([0.80, 0.82, 0.88]), np.array([0.13, 0.135, 0.20])
 KICK_GAIN = 1.55             # kicked petals: the carpet's colour x this (the plan said +12 %: lost in the carpet's texture)
+KICK_NIGHT = 0.7             # how far a kicked petal goes from the carpet's colour to the lit petal's pink at night
 PETAL_COL = np.array([1.0, 0.87, 0.91], np.float32)
 
 
@@ -159,7 +160,8 @@ class Street:
             loc = psmall[i, j]
             if sp["kind"] == "kick":
                 cap = PETAL_COL * min(1.0, float(petal_light[i, j]) * 1.08)
-                return np.minimum(loc * KICK_GAIN + 0.03, cap)         # the carpet's own colour, brighter (never past a lit petal's pink)
+                base = np.minimum(loc * KICK_GAIN + 0.03, cap)         # the carpet's own colour, brighter (never past a lit petal's pink)
+                return base + (cap - base) * KICK_NIGHT * (1 - L)      # at night a single petal needs more of the light it is in to be seen apart from the carpet
             c = np.clip(PETAL_COL * sp["tint"] * min(1.0, float(petal_light[i, j]) * 1.08), 0, 1)
             capped = np.minimum(c, loc * 1.6 + 0.02)                  # at night: never far above the place it floats over, a dim petal, not a grey oval
             out = capped + (c - capped) * L ** 2                      # by day the petal is as bright as it was (the cap only comes in as the light goes)

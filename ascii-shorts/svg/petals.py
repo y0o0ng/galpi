@@ -9,7 +9,7 @@ come to rest on a person. All of it is a function of the time t alone and period
     pf.sprites(t)           list of dicts: x, y, size, angle, squash, alpha, depth (0.8 far .. 1.45 near), kind 'fall'
 
     kicks = Kicks(events)   # events [(t, x, y_ground, scale, seed)] one per foot leaving the ground
-    kicks.sprites(t)        petals thrown up behind the toe: 7..12 per kick, 0.3 m wide, 0.25 m high, about 0.5 s, kind 'kick'
+    kicks.sprites(t)        4 or 5 separate petals thrown up behind the toe, scattering up to 0.55 m back, 0.25 m high, 0.8 s, kind 'kick'
 
     land = Landing(...)     # see the class: petals that come to a person's shoulder, stay, and drop off when they walk away
 
@@ -124,20 +124,28 @@ class PetalField:
 
 class Kicks:
     """The trace of a step. events: [(t, x, y_ground, scale, seed)] at the instant a foot leaves the ground, x = the toe's screen x,
-    scale = px per metre / 183. Per kick 7..12 petals leave the ground at the toe, are thrown up (0.25 m) and back (the +x side,
-    0.3 m wide) and fall onto the carpet again, in DUR s; they are petals of the carpet's own colour a little brighter."""
-    DUR = 0.62
+    scale = px per metre / 183. Per kick 4 or 5 separate petals leave the ground at the toe and scatter: each one has its own slot
+    (a stratified set, shuffled) of throw distance back (+x, 0.1..0.55 m), height (0.09..0.25 m), place across the ground (0.03..0.09 m to one side or the other, neighbours on opposite sides)
+    and start (0..0.15 s), so two never share a path and they land apart. They come to rest with no speed left, lie a moment and fade
+    (DUR s in all). A petal is 0.85 x a falling one. They are the carpet's own colour a little brighter."""
+    DUR = 0.8
+    FLIGHT = 0.6                                                            # s in the air (DUR - FLIGHT: lying on the carpet, fading)
 
     def __init__(self, events, period=24.0):
         self.ev, self.period = list(events), period
         self._p = []
         for (t, x, yg, sc, seed) in self.ev:
             rng = np.random.default_rng(int(seed))
-            n = int(rng.integers(7, 13))
-            self._p.append(dict(dx=rng.uniform(-0.04, 0.10, n) * 183 * sc, dy=rng.uniform(-0.05, 0.05, n) * 183 * sc,
-                                vx=rng.uniform(0.10, 0.65, n) * 183 * sc, h=rng.uniform(0.45, 1.0, n) * 0.25 * 183 * sc,
+            n = int(rng.integers(4, 6))
+
+            def slots(lo, hi):                                              # n values, one in each n-th of [lo, hi], in a random order
+                return rng.permutation(lo + (np.arange(n) + rng.uniform(0.15, 0.85, n)) / n * (hi - lo))
+            reach = slots(0.10, 0.55)
+            side = np.where(np.argsort(np.argsort(reach)) % 2 == 0, 1.0, -1.0) * rng.choice([-1.0, 1.0])   # neighbours in reach are on opposite sides
+            self._p.append(dict(dx=np.full(n, rng.uniform(-0.03, 0.05) * 183 * sc), dy=side * rng.uniform(0.03, 0.09, n) * 183 * sc,
+                                reach=reach * 183 * sc, h=slots(0.36, 1.0) * 0.25 * 183 * sc,
                                 ang=rng.uniform(0, 6.28, n), spin=rng.uniform(-9, 9, n), sq=rng.uniform(0.5, 1.0, n), sc=sc,
-                                late=rng.uniform(0.0, 0.12, n)))
+                                late=slots(0.0, 0.15)))
 
     def sprites(self, t):
         out = []
@@ -146,14 +154,16 @@ class Kicks:
             if a > self.DUR:
                 continue
             for j in range(len(p["dx"])):
-                s = (a - p["late"][j]) / (self.DUR - 0.12)
-                if s <= 0 or s >= 1:
+                q = a - p["late"][j]
+                if q <= 0:
                     continue
-                up = 4 * s * (1 - s)                                    # a parabola: up and down
-                x_ = x + p["dx"][j] + p["vx"][j] * s * 0.5 + 6 * sc * s
+                s = min(q / self.FLIGHT, 1.0)                               # 0..1 in the air, then it lies on the carpet
+                up = 4 * s * (1 - s)                                        # a parabola: up and down
+                x_ = x + p["dx"][j] + p["reach"][j] * (1 - (1 - s) ** 2)    # fast at first, no speed left when it lands
                 y_ = yg + p["dy"][j] - p["h"][j] * up
-                al = float(_smooth(s / 0.12) * (1.0 - _smooth((s - 0.82) / 0.18)))
-                out.append(dict(x=x_, y=y_, size=PETAL_PX * sc * 1.1, angle=p["ang"][j] + p["spin"][j] * s, squash=p["sq"][j], alpha=al,
+                lie = max(0.0, (q - self.FLIGHT) / (self.DUR - self.FLIGHT - 0.02))
+                al = float(_smooth(q / 0.08) * (1.0 - _smooth(lie)))
+                out.append(dict(x=x_, y=y_, size=PETAL_PX * sc * 0.85, angle=p["ang"][j] + p["spin"][j] * s, squash=p["sq"][j], alpha=al,
                                 depth=sc, kind="kick", tint=1.0, lift=up))
         return out
 

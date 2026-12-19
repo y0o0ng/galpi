@@ -285,22 +285,30 @@ class WindPetalTest(unittest.TestCase):
         a0 = [s for s in pf.sprites(t0 + 1e-3)]
         self.assertTrue(all(s["alpha"] < 0.05 or s["kind"] for s in a0))
 
-    def test_kick_petals_are_a_small_burst(self):
+    def test_kick_petals_are_a_few_separate_petals(self):
         ev = [(5.0, 500.0, 1170.0, 1.0, 42)]
         k = petals.Kicks(ev)
         self.assertEqual(k.sprites(4.99), [])
-        self.assertEqual(k.sprites(5.0 + 0.7), [])
-        mx, mn, cnt = 0.0, 0.0, 0
-        for i in range(0, 15):
+        self.assertEqual(k.sprites(5.0 + 0.85), [])
+        mx, mn, cnt, close = 0.0, 0.0, 0, 1e9
+        for i in range(0, 20):
             sp = k.sprites(5.0 + i / 24)
             cnt = max(cnt, len(sp))
             for s in sp:
                 mn = min(mn, s["y"] - 1170.0)
                 mx = max(mx, abs(s["x"] - 500.0))
-        self.assertTrue(7 <= cnt <= 12)
+        self.assertTrue(4 <= cnt <= 5)
         self.assertGreater(-mn, 0.1 * PX)           # thrown up at least 10 cm
-        self.assertLess(-mn, 0.32 * PX)             # 0.25 m of throw plus up to 0.05 m of where on the ground it started
-        self.assertLess(mx, 0.45 * PX)              # about 0.3 m wide (+ the throw back)
+        self.assertLess(-mn, 0.32 * PX)             # 0.25 m of throw plus up to 0.09 m of where on the ground it started
+        self.assertGreater(mx, 0.3 * PX)            # they scatter, not a clump: at least 30 cm back
+        self.assertLess(mx, 0.65 * PX)
+        # they land apart: landed (t = 0.75 s) no two petals' centres are closer than a petal is wide
+        for seed in range(30):
+            rest = petals.Kicks([(5.0, 500.0, 1170.0, 1.0, seed)]).sprites(5.0 + 0.75)
+            for i, p in enumerate(rest):
+                for q in rest[i + 1:]:
+                    d = math.hypot(p["x"] - q["x"], p["y"] - q["y"])
+                    self.assertGreater(d, 0.5 * petals.PETAL_PX * 0.85, seed)
 
     def test_landing_stays_on_the_shoulder_then_leaves(self):
         anchor = lambda t: (600.0 - 10 * max(0, t - 18), 900.0)
