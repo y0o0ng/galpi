@@ -6,7 +6,7 @@ VP = (1576, 1034), right of the frame (least-squares lines through the measured 
 height of about 0.57 m: px per metre on the ground = (row - horizon) / 0.57. The horizon row of the old estimate (895) does not
 agree with the wall's lines and is not used.
 
-    lane = Lane()                       # the walkers' line: a ground line through VP, 2 m in front of the wall
+    lane = Lane()                       # the walkers' line: a ground line through VP, THROUGH
     lane.row(x), lane.scale(x)          # ground row and px per metre of the line at screen x
     lane.z(x), lane.x(z)                # metres along the line toward the camera <-> screen x (z grows as a walker comes nearer)
     lane.depth_row_per_m(x)             # rows per metre of depth near x (for shadows)
@@ -24,7 +24,8 @@ VP = (1576.0, 1034.0)
 CAMERA_H = 0.57          # m, from wall height 1.77 m and the wall's own scale
 F = 1100.0               # px; the focal length is not measurable in this picture (850..1460 fit): the middle value
 CX = 540.0
-THROUGH = (300.0, 1143.0)   # the line passes here (screen) and through VP: 2 m in front of the wall
+THROUGH = (300.0, 1230.0)   # the line passes here (screen) and through VP. It was (300, 1143) (2 m in front of the wall): the people
+                            # were 21 cells tall and unreadable on a phone; this line is 2.6 m nearer the camera at x = 300 (1.8 x the size)
 
 
 class Lane:

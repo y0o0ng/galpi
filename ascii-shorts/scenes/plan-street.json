@@ -28,7 +28,7 @@
     "glyphs": " .:;+x#"
    },
    "ground": {
-    "glyphs": " .,_-="
+    "glyphs": " .,:;o"
    },
    "hero": {
     "glyphs": " .:;+rcvixtJoX%$BW",
@@ -154,152 +154,92 @@
  "sound": {
   "events": {
    "student_step_1": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 1.0
    },
    "student_step_2": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.93
    },
    "student_step_3": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 1.0
    },
    "student_step_4": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.93
    },
    "student_step_5": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 1.0
    },
    "student_step_6": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.93
    },
    "student_step_7": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 1.0
    },
    "student_step_8": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.93
    },
    "student_step_9": {
-    "kind": "step_soft_a",
-    "when": "start",
-    "pitch": 1.0
-   },
-   "student_step_10": {
-    "kind": "step_soft_a",
-    "when": "start",
-    "pitch": 0.93
-   },
-   "student_step_11": {
-    "kind": "step_soft_a",
-    "when": "start",
-    "pitch": 1.0
-   },
-   "student_step_12": {
-    "kind": "step_soft_a",
-    "when": "start",
-    "pitch": 0.93
-   },
-   "student_step_13": {
-    "kind": "step_soft_a",
-    "when": "start",
-    "pitch": 1.0
-   },
-   "student_step_14": {
-    "kind": "step_soft_a",
-    "when": "start",
-    "pitch": 0.93
-   },
-   "student_step_15": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 1.0
    },
    "office_step_1": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.86
    },
    "office_step_2": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.8
    },
    "office_step_3": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.86
    },
    "office_step_4": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.8
    },
    "office_step_5": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.86
    },
    "office_step_6": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.8
    },
    "office_step_7": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.86
    },
    "office_step_8": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.8
    },
    "office_step_9": {
-    "kind": "step_soft_a",
-    "when": "start",
-    "pitch": 0.86
-   },
-   "office_step_10": {
-    "kind": "step_soft_a",
-    "when": "start",
-    "pitch": 0.8
-   },
-   "office_step_11": {
-    "kind": "step_soft_a",
-    "when": "start",
-    "pitch": 0.86
-   },
-   "office_step_12": {
-    "kind": "step_soft_a",
-    "when": "start",
-    "pitch": 0.8
-   },
-   "office_step_13": {
-    "kind": "step_soft_a",
-    "when": "start",
-    "pitch": 0.86
-   },
-   "office_step_14": {
-    "kind": "step_soft_a",
-    "when": "start",
-    "pitch": 0.8
-   },
-   "office_step_15": {
-    "kind": "step_soft_a",
+    "kind": "step_soft_c",
     "when": "start",
     "pitch": 0.86
    },
@@ -313,7 +253,7 @@
     "pitch": 0.8
    },
    "gust_1": {
-    "kind": "lane_wind_a",
+    "kind": "lane_wind_c",
     "when": "continuous"
    }
   },

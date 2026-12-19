@@ -6,28 +6,18 @@
   0.5
  ],
  "look": {
-  "bright_sat": 0.6,
+  "bright_sat": 0,
   "normals": {
    "facing": 0.35,
    "direction": 0.6
   },
-  "gain": 2.1,
-  "stroke": 0.45,
-  "dot": 0,
-  "bg": 0.0,
-  "edge_pct": 86,
-  "edge_max": 0.7,
-  "adapt": {
-   "dark": 0.2,
-   "light": 0.5,
-   "sigma": 8
-  },
+  "gain": 1.6,
   "styles": {
    "sky": {
-    "glyphs": " .'`"
+    "glyphs": " .'\":;+o"
    },
    "foliage": {
-    "glyphs": " .+*xX%@",
+    "glyphs": " .,'\u00b0\u203f\u2312\u1d17\u0254()\u2229\u222aoO",
     "shape": {
      "signal": "form",
      "contrast": 0.02,
@@ -35,10 +25,10 @@
     }
    },
    "wall": {
-    "glyphs": " .-=+#"
+    "glyphs": " .:;+x#"
    },
    "ground": {
-    "glyphs": " .-=\u2261"
+    "glyphs": " .,:;o"
    },
    "hero": {
     "glyphs": " .:;+rcvixtJoX%$BW",
@@ -49,7 +39,12 @@
     }
    },
    "building": {
-    "glyphs": " .:+x#%"
+    "glyphs": " .:;+rcvixtJoX%$BW",
+    "shape": {
+     "signal": "form",
+     "contrast": 0.02,
+     "form_min": 0.5
+    }
    },
    "object": {
     "glyphs": " .:;+rcvixtJoX%$BW",

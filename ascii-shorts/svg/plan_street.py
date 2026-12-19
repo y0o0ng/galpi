@@ -28,7 +28,7 @@ from street_lane import LANE  # noqa: E402
 tl = Timeline(seconds=24, fps=24)                       # a 24 s loop
 tl.gust(at=0.0, strength=0.8)                           # petals blow (from 23 s)
 student = tl.walker("student", lane=LANE)               # by day: a schoolchild
-student.cross(at=0.6, start_x=905, end_x=-60, speed=1.2)   # walks the lane
+student.cross(at=1.2, start_x=905, end_x=-60, speed=1.0)   # walks the lane
 tl.gust(at=5.0, strength=0.6)
 tl.daylight.fade(to="night", start=6.5, end=10.5)       # the sun goes
 tl.lamp.on(at=8.5)                                      # street lamp
@@ -36,7 +36,7 @@ tl.windows.on(at=8.8)                                   # upper windows
 tl.vending.on(at=9.0)                                   # vending machine
 tl.daylight.hold("night", 10.5, 18.5)                   # night
 office = tl.walker("office", lane=LANE)                 # by night: coming home
-office.cross(at=10.1, start_x=905, end_x=-60)
+office.cross(at=11.9, start_x=905, end_x=-60)
 office.stop(x=590, hold=1.8)                            # under the blossoms
 office.look_up(at=14.9, until=15.9)                     # looks up at them
 office.petals_land(at=15.2, n=3)                        # petals on the shoulders
@@ -85,6 +85,7 @@ class Street:
         base = np.where(shrub.any(0), (shrub * yy).max(0), 0)[None, :]
         wg = shrub * np.clip((base - yy) / 50.0, 0, 1)
         self.sway = Sway(_box(can.astype(np.float32), 5), wg.astype(np.float32), st.cover)
+        self._shape_lamp_light()
         self.elamp_small = sl._small(self.light.E["lamp"].astype(np.float32)) @ sl.LUM
         self.walkers = {n: wk.Walker(n, PX, lane=LANE) for n in tl.walkers}
         self.kicks = pt.Kicks(self._kick_events(), tl.seconds)
@@ -93,6 +94,18 @@ class Street:
             for at, cnt, leave in w.lands:
                 self.lands.append(pt.Landing(at, cnt, leave if leave else w.tD, self._anchor(n), seed=int(at * 10),
                                        scale=LANE.scale(w.stop_x if w.stop_x is not None else 590.0) / PX))
+
+    def _shape_lamp_light(self):
+        """The night picture's lamp light, tamed for the ASCII look: the pool on the carpet is one long ellipse under the lamp (lower, it
+        was the biggest bright area of the frame), and the pole is lit mostly at the arm, not all the way down."""
+        E = self.light.E["lamp"].astype(np.float32)
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        ground = np.clip((yy - 1095) / 20.0, 0, 1)
+        ell = np.exp(-(((xx - 700) / 300.0) ** 2 + ((yy - 1230) / 85.0) ** 2) ** 1.0)
+        pool = 1 - ground * (1 - 0.38 * ell)
+        pole = self.stage.mask("pole")
+        pk = 1 - pole * np.clip((yy - 330) / 500.0, 0, 1) * 0.65
+        self.light.E["lamp"] = (E * (pool * pk)[..., None]).astype(np.float16)
 
     # -- walkers
     def _shoulder(self, name, t):
@@ -147,11 +160,18 @@ class Street:
             if sp["kind"] == "kick":
                 cap = PETAL_COL * min(1.0, float(petal_light[i, j]) * 1.08)
                 return np.minimum(loc * KICK_GAIN + 0.03, cap)         # the carpet's own colour, brighter (never past a lit petal's pink)
-            return np.clip(PETAL_COL * sp["tint"] * min(1.0, float(petal_light[i, j]) * 1.08), 0, 1)
+            c = np.clip(PETAL_COL * sp["tint"] * min(1.0, float(petal_light[i, j]) * 1.08), 0, 1)
+            capped = np.minimum(c, loc * 1.6 + 0.02)                  # at night: never far above the place it floats over, a dim petal, not a grey oval
+            out = capped + (c - capped) * L ** 2                      # by day the petal is as bright as it was (the cap only comes in as the light goes)
+            yi, xi = min(H - 1, max(0, int(sp["y"]))), min(W - 1, max(0, int(sp["x"])))
+            if ids[yi, xi] == 6 and L < 1.0:                          # a petal in front of a walker is lit like the walker (it was a dark stain on a lit coat at night)
+                out = out + (np.clip(loc * np.array([1.12, 1.02, 1.08], np.float32), 0, 1) - out) * (1 - L)
+            return out
 
         sprites = self.petals.sprites(t)
         pt.draw(plate, [s for s in sprites if s["depth"] < 1.0], colour, cover, ids=ids)
         amb = self._ambient(L, du, da)
+        amb_w = amb + (1 - L) * np.array([0.12, 0.125, 0.16])      # the dark of the lane is never black on a body: the street's glow
         for n, w in tl.walkers.items():
             s = w.state(t)
             if not s["visible"]:
@@ -168,14 +188,20 @@ class Street:
             a = Ly["color"][..., 3] * (1 - cover[sl_])
             x = s["x"]
             fy, px_m = LANE.row(x), LANE.scale(x)
-            kl = math.exp(-((x - LAMP_XY[0]) / 430.0) ** 2) * lamp * breath_l
+            kl = math.exp(-((x - LAMP_XY[0]) / 420.0) ** 2) * lamp * breath_l       # the lamp's reach on a body: under its head, not the whole lane
             kv = math.exp(-(max(0.0, x - 215.0) / 230.0) ** 2) * vend * breath_v
             ld = (-(x - LAMP_XY[0]) / 400.0, 1.0, 0.55)
             lights = [((0.3, 1.0, 0.7), (1.0, 0.98, 0.95), 0.24 * L), ((0.0, -1.0, 0.4), (0.95, 0.6, 0.65), 0.14 * L),
-                      (ld, (1.0, 0.76, 0.42), 0.75 * kl), ((-1.0, 0.0, 0.45), (0.62, 0.82, 1.0), 0.60 * kv)]
-            rgb = wk.shade(Ly["color"], Ly["normal_f"], Ly["ids"], tuple(amb), lights, haze=((0.62, 0.62, 0.66), 0.06 * L))
+                      ((-1.0, 0.0, 0.45), (0.62, 0.82, 1.0), 0.60 * kv)]
+            hz = ((0.62, 0.62, 0.66), 0.06 * L)
+            rgb = wk.shade(Ly["color"], Ly["normal_f"], Ly["ids"], tuple(amb_w), lights, haze=hz)
+            if kl > 0.002:                    # the lamp hangs 3.9 m up: it lights the head and shoulders, less the legs
+                rgb_l = wk.shade(Ly["color"], Ly["normal_f"], Ly["ids"], tuple(amb_w), lights + [(ld, (1.0, 0.76, 0.42), 1.3 * kl)], haze=hz)
+                rows = (np.arange(y0, y1, dtype=np.float32) - fy)[:, None]
+                hf = np.clip(0.4 + 0.6 * (-rows / (px_m * wl.person["height"])), 0.4, 1.0)[..., None]
+                rgb = rgb + (rgb_l - rgb) * hf
             h_, w_ = y1 - y0, x1 - x0
-            sh = wk.contact_shadow((h_, w_), Ly["feet"], px_m, 0.30 * L + 0.5 * (1 - L), origin=(x0, y0))
+            sh = wk.contact_shadow((h_, w_), Ly["feet"], px_m, 0.42 * L + 0.5 * (1 - L), origin=(x0, y0))
             if lamp > 0.01:
                 sil = (Ly["ids"] > 0).astype(np.float32)
                 sh = np.maximum(sh, wk.cast_shadow(sil, fy, LAMP_XY[0], LAMP_H, max(0.0, LANE.depth(x) - POLE_D), px_m, LANE.depth_row_per_m(x), 0.55 * lamp, origin=(x0, y0)))
@@ -184,6 +210,7 @@ class Street:
             live = (Ly["ids"] > 0) & (a > 0.5)
             ids[sl_][live] = Ly["ids"][live]
             nrm[sl_][live] = Ly["normal"][live]
+        psmall = sl._small(plate)                                     # petals in front of a walker take the colour of the walker, not of the wall behind (dark stains on a lit coat)
         near = [s for s in sprites if s["depth"] >= 1.0]
         pt.draw(plate, near, colour, cover, cover_below=0.0, ids=ids)
         pt.draw(plate, self.kicks.sprites(t), colour, cover, cover_below=1.01, ids=ids)

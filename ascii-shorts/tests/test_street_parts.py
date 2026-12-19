@@ -98,8 +98,8 @@ class LaneTest(unittest.TestCase):
     """The walkers go along the lane in the picture's perspective (the old path was a flat row across the frame)."""
     def lane_tl(self):
         tl = Timeline(24, 24)
-        tl.walker("student", lane=LANE).cross(at=0.6, start_x=905, end_x=-60, speed=1.2)
-        tl.walker("office", lane=LANE).cross(at=10.1, start_x=905, end_x=-60).stop(x=590, hold=1.8)
+        tl.walker("student", lane=LANE).cross(at=1.2, start_x=905, end_x=-60, speed=1.0)
+        tl.walker("office", lane=LANE).cross(at=11.9, start_x=905, end_x=-60).stop(x=590, hold=1.8)
         return tl
 
     def test_the_path_runs_into_the_vanishing_point_and_size_follows(self):
@@ -112,11 +112,14 @@ class LaneTest(unittest.TestCase):
         for x in (900.0, 500.0, 0.0):
             self.assertAlmostEqual(LANE.x(LANE.z(x)), x, 6)
 
-    def test_path_direction_matches_the_walls_foot_line(self):
-        wall = -0.0661                                                        # measured: rows per px of the wall's foot line
-        path = (LANE.row(800) - LANE.row(200)) / (800 - 200)
-        self.assertLess(abs(math.degrees(math.atan(path)) - math.degrees(math.atan(wall))), 1.5)
-        self.assertGreater(abs(math.degrees(math.atan(0.0)) - math.degrees(math.atan(wall))), 3.5)      # the old flat row was off by this
+    def test_path_runs_parallel_to_the_wall_in_the_pictures_perspective(self):
+        wall = -0.0661                                                        # measured: rows per px of the wall's foot line, through (100, 1120)
+        wall_row_at_vp = 1120 + wall * (LANE.xv - 100)
+        self.assertLess(abs(wall_row_at_vp - LANE.yh), 15.0)                  # the wall's foot line and the path meet at the same vanishing point
+        self.assertAlmostEqual(LANE.row(LANE.xv), LANE.yh, 6)
+        self.assertLess((LANE.row(800) - LANE.row(200)) / (800 - 200), 0)    # the path rises to the right like the wall's foot line, and is nearer the camera:
+        self.assertGreater(LANE.scale(300.0), 300.0)                          # steeper, and a person 1.55 m is over 450 px tall at x = 300 (the old line: 191 px/m)
+        self.assertGreater(abs(math.degrees(math.atan(0.0)) - math.degrees(math.atan(wall))), 3.5)      # a flat row would be off by this
 
     def test_ground_speed_is_a_real_pace(self):
         tl = self.lane_tl()
@@ -128,10 +131,10 @@ class LaneTest(unittest.TestCase):
     def test_both_walk_one_way_and_stop_where_asked(self):
         tl = self.lane_tl()
         o = tl.walkers["office"]
-        xs = [o.state(i / 24)["x"] for i in range(int(10.2 * 24), int(20 * 24))]
+        xs = [o.state(i / 24)["x"] for i in range(int(12.0 * 24), int(18.7 * 24))]
         self.assertTrue(all(b <= a + 1e-9 for a, b in zip(xs, xs[1:])))
         self.assertAlmostEqual(o.state((o.tS + o.tD) / 2)["x"], 590.0, 6)
-        self.assertGreater(tl.walkers["student"].span()[1], 5.0)
+        self.assertGreater(tl.walkers["student"].span()[1], 4.5)
         self.assertLess(tl.walkers["student"].span()[1], 7.0)
         self.assertLess(o.span()[1], 23.0)
 
@@ -168,6 +171,21 @@ class LaneTest(unittest.TestCase):
             self.assertAlmostEqual(h / (1.55 * LANE.scale(x)), 1.0, delta=0.08)
             low = max(f[1] for f in L["feet"])
             self.assertAlmostEqual(low, LANE.row(x), delta=3.0)               # the feet are on the lane's ground row
+
+
+class TurnTest(unittest.TestCase):
+    def test_three_quarter_body_is_wider_than_a_profile(self):
+        from street_lane import LANE
+        wid = {}
+        for turn in (0.0, 1.0):
+            per = dict(walker.PEOPLE["office"], turn=turn)
+            w = walker.Walker(per, 183.0, lane=LANE)
+            L = w.layers(10.3, 590.0, float(LANE.row(590.0)), "walk", 0.0, settle=1.0)
+            m = L["ids"] > 0
+            h = m.shape[0]
+            rows = m[int(h * 0.30):int(h * 0.45)]                      # the chest
+            wid[turn] = rows.sum(1).mean()                             # mean width of a row (the swinging arm widens the span of the band)
+        self.assertGreater(wid[1.0], wid[0.0] * 1.2)
 
 
 class StopTest(unittest.TestCase):
@@ -211,7 +229,8 @@ class StopTest(unittest.TestCase):
         p = walker.pose(per, 10.3, "walk", 0.0, walker.STRIDE, 1.0)
         self.assertTrue(p["near"]["planted"] and p["far"]["planted"])
         self.assertAlmostEqual(p["near"]["ankle"][1], p["far"]["ankle"][1], 9)
-        self.assertLess(abs(p["near"]["ankle"][0] - p["far"]["ankle"][0]), 0.1 * per["height"])
+        # the stop's feet are STANCE x height apart in the pose; the three-quarter offsets (turn) bring them closer on the screen
+        self.assertAlmostEqual(abs(p["near"]["ankle"][0] - p["far"]["ankle"][0]), walker.STANCE * per["height"], 9)
         self.assertAlmostEqual(p["lean"], 0.0, 9)
 
 

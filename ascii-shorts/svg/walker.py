@@ -66,10 +66,10 @@ HEAD = [(0.000, 0.066), (0.034, 0.058), (0.054, 0.030), (0.058, 0.004), (0.074, 
 PEOPLE = {
     # a student after school: pale grey-blue summer shirt (a dark jacket vanishes on the dark wall), navy trousers, dark trousers, a pale school bag on the back
     "student": dict(height=1.55, skin="#e9c4a2", hair="#1d1b20", top="#d3d9e6", shirt="#f4f4f2", legs="#2c3149",
-                    shoe="#1c1c20", sole="#e9e9e9", bag="#a98f5e", bag_kind="backpack", coat=0.0),
+                    shoe="#1c1c20", sole="#e9e9e9", turn=1.0, bag="#a98f5e", bag_kind="backpack", coat=0.0),
     # an office worker going home: knee-length beige coat, a brown shoulder bag
-    "office": dict(height=1.70, skin="#e4bc98", hair="#2a2420", top="#c9b695", shirt="#ece8e0", legs="#2f2f38",
-                   shoe="#23201f", sole="#3a3532", bag="#7b4a2a", bag_kind="shoulder", coat=0.27),
+    "office": dict(height=1.70, skin="#ecc5a2", hair="#5a4638", top="#d6c6a0", shirt="#f2eee6", legs="#a9adbb",
+                   shoe="#2b2826", sole="#5a5450", turn=1.0, bag="#7b4a2a", bag_kind="shoulder", coat=0.27),
 }
 
 
@@ -138,16 +138,17 @@ def _softmin(vals, k=0.012):
 
 def settle_target(person, c, stride=STRIDE):
     """For a stop: with `settle` = 1 the walking pose at cycle `c` turns into standing with the NEAR foot where it is. Returns
-    (far ankle x, hip x offset) hip-relative, metres. The far foot goes beside the near one (a gap of 0.058 H) and the hip moves
+    (far ankle x, hip x offset) hip-relative, metres. The far foot goes beside the near one (a gap of STANCE x H) and the hip moves
     over the middle of the two feet. Valid for c between n + 0.1 (the far foot has left the ground) and n + 0.42 (the near foot is
     still flat): the near foot is then planted where the walk puts it, so nothing slides."""
     H = person["height"]
     X = stride * (math.floor(c) + 0.3)
     near_x = X - stride * c
-    far_x = near_x - 0.058 * H
+    far_x = near_x - STANCE * H
     return far_x, 0.5 * (near_x + far_x)
 
 
+STANCE = 0.30                # gap between the feet of a stop (fraction of height): wide enough to read as two legs
 SETTLE_PHASE = 0.3          # cycle phase at which the near foot is flat and planted: a stop starts and ends here
 
 
@@ -214,7 +215,7 @@ def pose(person, c=0.0, state="walk", look=0.0, stride=STRIDE, settle=0.0):
     nu = lean * 0.6 - 30.0 * look                     # the neck tips back when looking up
     out["neck"] = (sh[0] + 0.045 * H * math.sin(ang(nu)), sh[1] + 0.045 * H * math.cos(ang(nu)))
     out["head"] = (sh[0] + HEAD_C * H * math.sin(ang(nu)), sh[1] + HEAD_C * H * math.cos(ang(nu)))
-    out["head_pitch"] = 50.0 * look - lean * 0.3
+    out["head_pitch"] = 62.0 * look - lean * 0.3
     return out
 
 
@@ -298,12 +299,22 @@ class Walker:
         p0 = pose(P, c, state, look, self.stride, settle)
         M = self._mapper(x, y)
         p = dict(p0)
+        turn = P.get("turn", 0.0)
+        # three-quarter view: the lane runs ~43 deg off the camera axis, so the far shoulder and hip sit a little further ahead on the
+        # screen and the near ones a little behind; limbs are moved as wholes (a constant offset on the ground: planted feet stay put)
+        dh, ds = 0.05 * H * turn, 0.09 * H * turn
+        off = {"near": (-dh, -ds), "far": (dh, ds)}
+        sh_ = lambda q, o: (q[0] + o, q[1])
         for k in ("hip", "shoulder", "neck", "head"):
             p[k] = M(p0[k])
         for sd in ("near", "far"):
             d = dict(p0[sd])
-            for k in ("knee", "ankle", "heel", "ball", "toe", "elbow", "wrist"):
-                d[k] = M(p0[sd][k])
+            for k in ("knee", "ankle", "heel", "ball", "toe"):
+                d[k] = M(sh_(p0[sd][k], off[sd][0]))
+            for k in ("elbow", "wrist"):
+                d[k] = M(sh_(p0[sd][k], off[sd][1]))
+            d["hip_s"] = M(sh_(p0["hip"], off[sd][0]))
+            d["sh_s"] = M(sh_(p0["shoulder"], off[sd][1]))
             p[sd] = d
 
         def T(q):                                       # metres hip-relative -> frame pixels
@@ -329,7 +340,7 @@ class Walker:
         def side(sd, dark):
             k = FAR if dark else 1.0
             d = p[sd]
-            hip = p["hip"]
+            hip = d["hip_s"]
             res = []
             # leg: thigh, shank, shoe
             l = []
@@ -339,14 +350,14 @@ class Walker:
             ah = ANKLE * H
             shoe = [(-HEEL * H, -ah), (-HEEL * H - 0.003 * H, -ah + 0.030 * H), (-0.018 * H, 0.006 * H), (0.040 * H, 0.004 * H),
                     (0.075 * H, -0.014 * H), (TOE * H, -0.030 * H), (TOE * H, -ah)]
-            a0 = p0[sd]["ankle"]                                   # the foot is a flat thing on the ground: through the perspective whole
+            a0 = sh_(p0[sd]["ankle"], off[sd][0])                  # the foot is a flat thing on the ground: through the perspective whole
             shoe = [T(M(tuple(np.add(a0, _rot(v, th))))) for v in shoe]
             sole = [(-HEEL * H, -ah), (-HEEL * H, -ah + 0.009 * H), (TOE * H, -ah + 0.009 * H), (TOE * H, -ah)]
             sole = [T(M(tuple(np.add(a0, _rot(v, th))))) for v in sole]
             l.append(("shoe", kit.poly(shoe), _shade_hex(P["shoe"], k), 0.055 * H, 0.0))
             l.append(("sole", kit.poly(sole), _shade_hex(P["sole"], k), 0.009 * H, 0.0))
             # arm: sleeve (upper arm + forearm) and hand
-            sh = p["shoulder"]
+            sh = d["sh_s"]
             a = []
             sleeve = _shade_hex(P["top"], k)
             a.append(("uarm", kit.poly(Tp(_cap(sh, d["elbow"], 0.034 * H, 0.028 * H))), sleeve, 0.062 * H, 0.0))
@@ -369,11 +380,12 @@ class Walker:
         back, front = [], []
         for st, b, fr in TORSO_PROFILE:
             ctr = (hip[0] + ax[0] * st, hip[1] + ax[1] * st)
-            back.append((ctr[0] + nx * b * H, ctr[1] + ny * b * H))
-            front.append((ctr[0] + nx * fr * H, ctr[1] + ny * fr * H))
+            wd = turn * H * (0.012 + 0.03 * st)                 # both shoulders show: wider than a profile
+            back.append((ctr[0] + nx * (b * H - wd), ctr[1] + ny * (b * H - wd)))
+            front.append((ctr[0] + nx * (fr * H + wd), ctr[1] + ny * (fr * H + wd)))
         torso_pts = back + front[::-1]
         torso_d = kit.smooth(Tp(torso_pts), True, 0.9)
-        tcol = P["top"]
+        tcol = _shade_hex(P["top"], 0.88)                # the body a little darker than the sleeves: an arm in front of it reads
         # neck
         neck = kit.poly(Tp(_cap(p["neck"], (hc[0] - 0.0, hc[1] - 0.06 * H), 0.030 * H, 0.027 * H)))
         collar = None
@@ -410,8 +422,8 @@ class Walker:
             bx, by = hip[0] + nx * -0.062 * H, hip[1] - 0.0 * H
             fx = hip[0] + nx * 0.066 * H
             pts_h = sorted(kk, key=lambda q: q[0])
-            skirt_pts = [(bx, hip[1] + 0.030 * H), (pts_h[0][0] - 0.050 * H, pts_h[0][1] - 0.012 * H + 0.0),
-                         (pts_h[1][0] + 0.050 * H, pts_h[1][1] - 0.012 * H), (fx, hip[1] + 0.030 * H)]
+            skirt_pts = [(bx - 0.015 * H * turn, hip[1] + 0.030 * H), (pts_h[0][0] - (0.050 + 0.015 * turn) * H, pts_h[0][1] - 0.012 * H + 0.0),
+                         (pts_h[1][0] + (0.050 + 0.015 * turn) * H, pts_h[1][1] - 0.012 * H), (fx + 0.015 * H * turn, hip[1] + 0.030 * H)]
             skirt = kit.smooth(Tp(skirt_pts), True, 0.5)
         # ---- assemble in drawing order (far to near)
         def pa(group, layer):
