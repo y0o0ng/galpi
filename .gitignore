@@ -47,3 +47,6 @@ reels/public-tmp/
 reels/cards-public-tmp/
 
 reels/px/fonts/*.otf
+
+# its own local git since 2026-12-20, not published from here
+ascii-shorts/
