@@ -1,5 +1,6 @@
 'use strict';
 
+require('dotenv').config();
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const Database = require('better-sqlite3');

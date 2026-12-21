@@ -45,3 +45,6 @@ book.save(root / 'bank.xlsx')
 with pyzipper.AESZipFile(root / 'bank.zip', 'w', encryption=pyzipper.WZ_AES) as archive:
     archive.setpassword(secret.encode())
     archive.write(root / 'bank.xlsx', 'folder/data.xlsx')
+for currency, name in [(None, 'missing'), ('USD', 'foreign')]:
+    sheet['H4'] = currency
+    book.save(root / f'{name}.xlsx')

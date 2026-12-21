@@ -125,6 +125,8 @@ def read_sheet(sheet, rows, fields=None):
                 entry[key] = timestamp(cell, selected.get('clock'))
             elif key != 'clock' and value is not None:
                 entry[key] = str(value)
+        if fields is BANK_FIELDS and entry.get('currency') != 'KRW':
+            raise ValueError()
         if entry['amount'] is None or not entry.get('transaction_type', '').strip():
             raise ValueError()
         count += 1

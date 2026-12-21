@@ -28,7 +28,7 @@ test('ledger CLI', { skip: python.status === 0 ? false : 'install lib/ledger/req
     const args = [path.resolve(__dirname, '../scripts/import-ledger.js'), source, file(name)];
     if (config) args.push(file(config));
     return spawnSync(process.execPath, args, {
-      env: { ...process.env, GALPI_DATA_DIR: root }, encoding: 'utf8',
+      cwd: root, env: { ...process.env, GALPI_DATA_DIR: root }, encoding: 'utf8',
     });
   };
   const get = sql => db.prepare(sql).get();
@@ -78,6 +78,33 @@ test('ledger CLI', { skip: python.status === 0 ? false : 'install lib/ledger/req
     assert.deepEqual(get(`SELECT account, counterparty_account FROM ledger_imports i
       JOIN ledger_source_rows r ON i.id=r.import_id WHERE i.id=3 AND row_number=5`),
     { account: '000-001', counterparty_account: '001' });
+  });
+  await t.test('CLI reads .env and gives the process environment priority', () => {
+    // Keep even a regression in the default path inside the temporary project.
+    const cli = file('project/scripts/import-ledger.js');
+    fs.mkdirSync(file('project/scripts'), { recursive: true });
+    fs.copyFileSync(path.resolve(__dirname, '../scripts/import-ledger.js'), cli);
+    for (const dir of ['lib', 'node_modules']) {
+      fs.symlinkSync(path.resolve(__dirname, '..', dir), file('project/' + dir), 'dir');
+    }
+    const env = { ...process.env };
+    delete env.GALPI_DATA_DIR;
+    const invoke = () => spawnSync(process.execPath,
+      ['--preserve-symlinks', cli, 'banksalad', 'bank.xlsx'], { cwd: root, env, encoding: 'utf8' });
+    fs.writeFileSync(file('.env'), 'GALPI_DATA_DIR=.\n');
+    assert.deepEqual(JSON.parse(invoke().stdout), { duplicate: true });
+    fs.writeFileSync(file('.env'), 'GALPI_DATA_DIR=missing-directory\n');
+    assert.equal(invoke().status, 1);
+    env.GALPI_DATA_DIR = root;
+    assert.deepEqual(JSON.parse(invoke().stdout), { duplicate: true });
+  });
+  await t.test('missing or foreign currency in the last row rejects the entire file', () => {
+    const counts = () => get(`SELECT (SELECT count(*) FROM ledger_imports) imports,
+      (SELECT count(*) FROM ledger_source_rows) rows`);
+    const before = counts();
+    const results = ['missing.xlsx', 'foreign.xlsx'].map(name => run('banksalad', name).status);
+    assert.deepEqual(results, [1, 1]);
+    assert.deepEqual(counts(), before);
   });
   await t.test('late SQLite failure rolls back import and earlier rows', () => {
     db.exec(`DELETE FROM ledger_source_rows; DELETE FROM ledger_imports;
