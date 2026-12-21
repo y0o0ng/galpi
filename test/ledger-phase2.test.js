@@ -78,14 +78,18 @@ test('second precedes normalized minute, signed amounts, no date-only or empty-n
   assert.deepEqual(pairs[0].auxiliary, { category: '식사', subcategory: '점심', payment_method: '통장' });
 });
 
-test('strong collisions stay held even with distinct names, minute collisions are not tie-broken', t => {
+test('second and minute collisions keep mapped Toss rows authoritative and hold BankSalad rows', t => {
   const { db, select } = setup(t);
   select([['09:10:01'], ['09:10:01', -10, '다른곳'], ['10:20']],
     [['09:10:01'], ['10:20'], ['10:20']]);
   const { counts, results } = report(db, jan);
-  assert.deepEqual(counts, { matched: 0, unmatched: 6, review: 6 });
-  assert.equal(results.filter(r => r.reason === 'second_collision').length, 3);
-  assert.equal(results.filter(r => r.reason === 'minute_collision').length, 3);
+  assert.deepEqual(counts, { matched: 0, unmatched: 6, review: 3 });
+  const toss = results.filter(r => r.primary.source === 'toss');
+  assert.ok(toss.every(r => r.status === 'toss_only' && !r.reason));
+  assert.deepEqual(toss.map(r => r.match_review_reason), ['second_collision', 'second_collision', 'minute_collision']);
+  const bank = results.filter(r => r.primary.source === 'banksalad');
+  assert.ok(bank.every(r => r.status === 'review'));
+  assert.deepEqual(bank.map(r => r.reason), ['second_collision', 'minute_collision', 'minute_collision']);
 });
 
 test('outside Toss coverage is unverified, multiple payment labels held, same-label copies preserved', t => {
@@ -136,6 +140,40 @@ test('different payment labels colliding at the second cannot escape through min
   const { results, counts } = report(db, jan);
   assert.equal(counts.matched, 0);
   assert.equal(results.filter(r => r.reason === 'multiple_methods').length, 2);
+});
+
+test('aliases first: a second Toss scope rolls back only in the same month', t => {
+  const { db, id, file } = setup(t);
+  addAlias(db, 'toss', '002', 'account', id);
+  const first = file('toss', [['09:00']]);
+  const second = file('toss', [['10:00']], '002');
+  selectMonth(db, false, jan, first);
+  assert.throws(() => selectMonth(db, false, jan, second), /토스 정본/);
+  assert.deepEqual(sources(db, jan).map(s => s.import_id), [first]);
+  assert.equal(selectMonth(db, false, feb, second).import_id, second);
+  assert.equal(selectMonth(db, true, jan, file('toss', [['11:00']])).scope, '001');
+});
+
+test('sources first: adding a conflicting alias rolls back and leaves the scope unmapped', t => {
+  const { db, id, file } = setup(t);
+  for (const scope of ['001', '002']) selectMonth(db, false, jan, file('toss', [['09:00']], scope));
+  assert.throws(() => addAlias(db, 'toss', '002', 'account', id), /토스 정본/);
+  assert.equal(report(db, jan).counts.review, 1);
+  addAlias(db, 'toss', '002', 'account', addAccount(db, 'account', 'B').id);
+  assert.equal(report(db, jan).counts.review, 0);
+});
+
+test('existing conflicting scopes fail closed for that month only', t => {
+  const { db, id, file } = setup(t);
+  const first = file('toss', [['09:00']]);
+  selectMonth(db, false, jan, first);
+  selectMonth(db, false, jan, file('toss', [['10:00']], '002'));
+  db.prepare("INSERT INTO ledger_account_aliases(source, alias, account_id, method) VALUES ('toss','002',?,'account')").run(id);
+  db.pragma('query_only = ON');
+  assert.throws(() => sources(db, jan), /토스 정본/);
+  assert.throws(() => compare(db, candidate(db, jan, first)), /토스 정본/);
+  assert.throws(() => report(db, jan), /토스 정본/);
+  assert.equal(report(db, feb).results.length, 0);
 });
 
 test('CLI upgrades v50 and reports only selected monthly transactions', t => {
