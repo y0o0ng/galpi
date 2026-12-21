@@ -1,0 +1,50 @@
+'use strict';
+
+require('dotenv').config();
+const Database = require('better-sqlite3');
+const { resolveRuntimePaths } = require('../lib/runtime-paths');
+const { runDatabaseMigrations } = require('../lib/database-migrations');
+const { addAccount, addAlias, unmapped } = require('../lib/ledger/accounts');
+const { candidate, compare, selectMonth, sources } = require('../lib/ledger/months');
+const { report } = require('../lib/ledger/match');
+
+function execute(db, command, args) {
+  switch (command) {
+    case 'account': return addAccount(db, ...args);
+    case 'alias': return addAlias(db, ...args);
+    case 'unmapped': return unmapped(db);
+    case 'accounts': return {
+      accounts: db.prepare('SELECT * FROM ledger_accounts ORDER BY id').all(),
+      aliases: db.prepare('SELECT * FROM ledger_account_aliases ORDER BY source, alias').all(),
+    };
+    case 'imports': return db.prepare('SELECT * FROM ledger_imports ORDER BY id').all();
+    case 'sources': return sources(db, ...args);
+    case 'select':
+    case 'replace': return selectMonth(db, command === 'replace', ...args);
+    case 'compare': return db.transaction(() => compare(db, candidate(db, ...args)))();
+    case 'report':
+    case 'summary': {
+      const result = report(db, ...args);
+      return command === 'summary' ? result.counts : result;
+    }
+    default: throw new Error('명령은 docs/ledger-design.md를 확인해 줘.');
+  }
+}
+
+function main([command, ...args]) {
+  const write = ['account', 'alias', 'select', 'replace'].includes(command);
+  const db = new Database(resolveRuntimePaths().dbPath, { fileMustExist: true, readonly: !write });
+  try {
+    if (write) runDatabaseMigrations(db);
+    return execute(db, command, args);
+  } finally {
+    db.close();
+  }
+}
+
+try {
+  console.log(JSON.stringify(main(process.argv.slice(2)), null, 2));
+} catch (error) {
+  console.error(error.code || error instanceof TypeError ? 'DB 스키마와 입력값을 확인해 줘.' : error.message);
+  process.exitCode = 1;
+}

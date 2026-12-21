@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "import:ledger": "node scripts/import-ledger.js",
+    "ledger": "node scripts/ledger.js",
     "dev": "node --watch server.js",
     "test": "node --test",
     "docker:test": "docker build --target test -t galpi:test .",

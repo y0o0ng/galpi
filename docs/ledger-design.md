@@ -50,3 +50,72 @@ npm run import:ledger -- banksalad "$HOME/Downloads/bank.xlsx"
 ## 검증
 
 가상환경 활성화 후 `node --test --test-isolation=none test/ledger.test.js test/database-migrations.test.js`로 실행한다. Python 의존성이 없으면 CLI 테스트는 건너뛰므로 skipped 수를 확인한다. 가상 Office 암호화본·AES ZIP·평문, 재등록, 같은 내용의 두 행, 정밀도, 누락 잔액, 잘못된 키와 권한, 손상 파일, 소수 금액, 두 번째 거래 INSERT 실패를 검증한다. 두 출처의 복호화된 실제 XLSX 각 1개로 임시 DB 저장과 재등록 방지를 확인했다. 실제 발급 암호화본은 검증하지 않았다.
+
+## Phase 2 — 계좌·월별 정본·거래 대조 (v51)
+
+기준 커밋은 `4ae9e7b7322aba3329eeea2c7fefb8b25f49ae7f`다. v50의 발급 파일과 원본 행은 수정하거나 삭제하지 않는다. v51은 계좌, 별칭, 월별 선택만 저장한다. 매칭 결과는 조회 시 같은 DB 스냅샷에서 다시 계산한다. 정제 거래 ID, 사용자 보정, 이체·충전·환불 해석은 다루지 않는다.
+
+### 계좌와 별칭
+
+Phase 1과 같은 DB 경로를 사용한다. 기존 v50 DB라면 새 서버 기동, 가져오기 또는 첫 쓰기 명령에서 v51을 적용한다. 조회 명령은 DB를 읽기 전용으로 열므로 v50에서 바로 시작할 때는 먼저 `account`로 계좌를 등록한다. 아래 계좌·별칭·ID·기간은 가상 예시다. 실제 ID는 각 명령의 반환값과 `imports`, `accounts`로 확인한다. 명령 인자와 출력에는 금융 정보가 포함될 수 있으므로 로컬에서만 취급한다.
+
+```sh
+npm run ledger -- account account "생활비 통장"
+npm run ledger -- account credit "신용카드 A"
+npm run ledger -- imports
+npm run ledger -- unmapped
+npm run ledger -- alias toss "000-001" account 1
+npm run ledger -- alias banksalad "생활비 계좌" account 1
+npm run ledger -- alias banksalad "체크 A" debit 1 --confirm-debit
+npm run ledger -- alias banksalad "신용 A" credit 2
+npm run ledger -- accounts
+```
+
+- `ledger_accounts`의 종류는 account(계좌), credit(신용카드), debit(독립 체크카드), other(기타)다. `alias 출처 원문 결제수단종류 계좌ID`로 `ledger_account_aliases`에 등록한다. 출처와 원문 전체가 정확히 일치해야 한다. 자동 추론이나 기존 매핑 덮어쓰기는 없다.
+- 토스는 발급 대상 계좌 문자열만 account에 연결한다. 상대 계좌번호는 쓰지 않는다. 뱅크샐러드는 결제수단을 사용하며 사용자가 지정한 종류와 같은 종류의 대상에만 연결한다. 예외로 체크카드는 `--confirm-debit`가 있을 때만 계좌에 귀속한다. 신용카드와 출금계좌는 분리한다.
+- `unmapped`는 정본 선택 전에도 전체 발급 파일에서 미등록 원문별 행 수를 보여준다. 재발급본도 포함하므로 월별 거래 건수와 다르다. 빈 결제수단도 보류한다.
+
+### 월별 선택과 재발급
+
+```sh
+npm run ledger -- select 2024-01 1
+npm run ledger -- select 2024-02 1
+npm run ledger -- select 2024-01 2 2024-01-01 2024-02-29
+npm run ledger -- sources 2024-01
+npm run ledger -- compare 2024-01 3 2024-01-01 2024-01-15
+npm run ledger -- replace 2024-01 3 2024-01-01 2024-01-15
+```
+
+예시에서 토스 파일 1은 1월과 2월을 포함한다. 뱅크샐러드 파일 2와 3에는 조회 기간이 없다. `select|compare|replace YYYY-MM 가져오기ID [시작일 종료일]` 형식으로 입력한다.
+
+- `ledger_month_sources`의 키는 KST 연월·출처·범위다. 토스 범위는 발급 대상 계좌 원문, 뱅크샐러드는 출처 전체다. 월과 조회 기간 양쪽에 들어오는 transaction 행만 사용한다. 날짜 양끝은 포함한다. 발급 기간이 있으면 변경할 수 없고, 없으면 매번 실제 조회 기간을 YYYY-MM-DD로 입력한다. 다른 달에 같은 파일이 선택돼 있으면 입력한 기간도 일치해야 한다. 거래 일시에서 기간을 추정하지 않는다.
+- 해당 월과 겹치지 않는 기간은 거절한다. 달력의 첫날부터 마지막 날까지 포함하지 않으면 `partial: true`다. `select`는 빈 자리만 채운다. 이미 선택한 월은 `replace`로만 바뀐다. 전체 자료를 부분 자료로 바꿀 때도 명시적인 교체가 필요하다. 다른 달과 원본은 유지한다.
+- `compare`는 저장하지 않는다. 같은 범위의 기존 정본과 후보 파일에서 파싱된 거래 필드 전체가 같은 행을 묶고 건수가 달라진 그룹을 보여준다. `delta`는 새 건수에서 이전 건수를 뺀 값이다. 음수는 누락, 양수는 추가다. 중복 행을 임의로 짝짓지 않고 `before`와 `after`에 양쪽 원본 참조를 모두 남긴다. 필드 변경은 누락과 추가로 보인다.
+
+### 월별 결과
+
+```sh
+npm run ledger -- summary 2024-01
+npm run ledger -- report 2024-01
+```
+
+`summary`의 matched는 연결된 쌍 수, unmatched는 연결되지 않은 원본 행 수, review는 그중 보류한 행 수다. 대상 원본 행 수는 `2 × matched + unmatched`다. `report`는 선택 내역과 집계, 개별 결과를 포함한다. 각 결과의 primary와 매칭 상대 counterpart는 출처·import_id·sheet·row_number로 추적한다.
+
+1. 명시적으로 연결한 같은 계좌에서 부호를 포함한 금액이 같고 양쪽에 초가 있으면 KST 초까지 같은 후보를 찾는다. 양쪽 각 한 건인 경우에만 연결한다.
+2. 남은 행은 분까지 같고 비어 있지 않은 거래명이 같을 때만 같은 방식으로 연결한다. 거래명은 앞뒤 공백 제거, 연속 공백 한 칸 처리와 소문자 변환만 한다. 날짜만 있는 행은 자동 연결하지 않는다. 초 단계 충돌은 분 단계로 넘기지 않는다.
+3. 같은 계좌의 서로 다른 결제수단이 같은 단계의 중복 조건을 만족하면 보류한다. 이미 초 단계에서 연결한 행도 추가 결제수단의 중복 여부를 확인할 때 참조한다. 동일 출처의 반복 거래는 각각 유지한다.
+
+| 상태 | 의미 |
+| --- | --- |
+| matched | 토스 금액·시각·잔액을 유지하고 뱅크샐러드 대분류·소분류·결제수단만 auxiliary에 둔다. 잔액 NULL은 그대로다. |
+| toss_only | 상대가 없는 토스 거래다. |
+| unverified | 해당 계좌와 날짜를 덮는 토스 정본이 없는 뱅크샐러드 거래다. 다른 금융기관도 포함한다. |
+| review | 미등록(unmapped), 초·분 충돌(second_collision, minute_collision), 복수 결제수단(multiple_methods), 토스 조회 기간 내 미대조(inside_toss_period)다. 확정 합산하지 않는다. |
+
+### Phase 2 검증
+
+Phase 1 가상환경을 활성화하고 다음 명령을 실행한다. 가상 데이터와 임시 DB만 사용한다.
+
+```sh
+node --test --test-isolation=none test/ledger-phase2.test.js test/ledger.test.js test/runtime-paths.test.js test/database-migrations.test.js
+```
