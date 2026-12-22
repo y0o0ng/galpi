@@ -23,6 +23,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: bash scripts/setup-reels-tests.sh
+      - name: Install ledger test dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ledger-venv"
+          "$RUNNER_TEMP/ledger-venv/bin/python3" -m pip install -r lib/ledger/requirements.txt
+          echo "$RUNNER_TEMP/ledger-venv/bin" >> "$GITHUB_PATH"
       - run: npm test
 
   container-test:

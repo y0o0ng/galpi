@@ -10,6 +10,7 @@ const Database = require('better-sqlite3');
 const { migrations } = require('../lib/database-migrations');
 
 const python = spawnSync('python3', ['-c', 'import openpyxl, pyzipper, msoffcrypto, defusedxml']);
+if (process.env.CI === 'true') assert.equal(python.status, 0, 'CI requires lib/ledger/requirements.txt');
 test('ledger CLI', { skip: python.status === 0 ? false : 'install lib/ledger/requirements.txt' }, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'galpi-ledger-'));
   const file = name => path.join(root, name);

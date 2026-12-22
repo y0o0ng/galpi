@@ -215,6 +215,10 @@ node --test --test-isolation=none test/ledger-phase3.test.js test/ledger-phase2.
 
 검색이 완결되고 일시 오류가 없는 출처부터 독립적으로 등록한다. KST 기준 이미 끝난 달의 1일부터 말일까지인 단일 월만 허용한다. 토스는 등록된 발급 계좌별, 뱅크샐러드는 출처별로 후보를 묶는다. 서로 다른 가져오기가 둘 이상이면 전부 보류한다. 같은 XLSX의 중복 수신은 후보 하나로 본다. 기존 정본이 없는 경우에만 트랜잭션 안에서 selectMonth를 호출한다. 자동 교체·삭제는 없다.
 
+발신자가 인증됐지만 복호화·파싱에 실패해 가져오기 ID가 없는 자료는 어느 계좌·월과 충돌하는지 확정할 수 없다. 같은 네이버 계정과 같은 출처에서 신규 정본으로 선택할 단일 후보는 `review / unresolved_candidate`로 보류한다. 기존 정본과 다른 출처에는 영향을 주지 않는다. 인증되지 않은 메일이나 이미 파싱된 부분 월 자료는 이 보류를 만들지 않는다.
+
+정본 선택 트랜잭션에서 매번 처리 이력을 확인한다. 인증된 미저장 자료의 failed, retry, 기간 해석 실패(review / invalid_period)가 남아 있으면 다음 수집 주기와 재시작 후에도 보류한다. 재시도 중 원문 조회가 일시 실패해도 이전 인증 기록은 유지한다. 원인 자료에 mail-retry를 실행해 정상 처리되면 후보 전체를 다시 비교한다. 동일 XLSX는 하나로 보고 서로 다른 후보가 여럿이면 multiple_candidates로 유지한다.
+
 ### 확인과 재시도
 
 ```sh
@@ -230,6 +234,8 @@ npm run ledger -- sources 2026-11
 - mail-retry의 숫자는 이력 ID다. failed·review·retry를 다음 수집 주기에 다시 검증하도록 요청한다. 원문이 검색 범위에 남아 있어야 한다. 재시도로 발신자 인증이나 정본 보호를 우회할 수 없다.
 
 ### 검증 범위
+
+GitHub Actions의 native-test와 Docker test 단계는 별도 가상환경에 `lib/ledger/requirements.txt`를 설치하고 해당 python3로 npm test를 실행한다. CI=true에서 필수 모듈을 불러올 수 없으면 CLI와 메일의 암호화 통합 테스트가 실패한다. 로컬에서 아래 명령을 실행할 때도 Phase 1 가상환경을 먼저 활성화한다.
 
 ```sh
 node --test --test-isolation=none test/ledger*.test.js test/mail-*.test.js test/database-migrations.test.js test/runtime-paths.test.js

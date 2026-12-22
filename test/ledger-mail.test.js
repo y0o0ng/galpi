@@ -104,6 +104,7 @@ test('legacy analyzer skips exports before calling a model', async () => {
 });
 
 const python = spawnSync('python3', ['-c', 'import openpyxl, pyzipper, msoffcrypto, defusedxml']);
+if (process.env.CI === 'true') assert.equal(python.status, 0, 'CI requires lib/ledger/requirements.txt');
 test('encrypted statements, retries, duplicate delivery, single flight and restart', {
   skip: python.status === 0 ? false : 'install lib/ledger/requirements.txt',
 }, async t => {
@@ -224,4 +225,68 @@ test('signed receiver results bind the sender and full body to the allowed Naver
   assert.equal(await verifyNaver(signed, senders.banksalad, lookup), false);
   assert.equal(await verifyNaver(Buffer.concat([signed, Buffer.from('changed')]), senders.toss, lookup), false);
   assert.deepEqual([...new Set(queries)], ['arc-20180730._domainkey.naver.com']);
+});
+
+for (const [status, reason] of [['failed', 'password_or_format'], ['review', 'invalid_period']]) {
+  test('authenticated ' + reason + ' blocks new selections across scans until retry resolves the conflict', async t => {
+    const f = fixture(t);
+    mapToss(f.db);
+    f.add('toss', Buffer.from('a'));
+    f.add('toss', Buffer.from('b'));
+    f.add('banksalad', Buffer.from('c'));
+    let blocked = true;
+    const options = { processSource(db, bytes) {
+      if (bytes.toString() === 'b' && blocked) return { authenticated: 1, status, reason };
+      if (bytes.toString() !== 'c') return synthetic(db, bytes);
+      const { id } = saveImport(db, { source: 'banksalad', account: null, start: null, end: null,
+        digest: 'c'.repeat(64), rows: [] });
+      return { status: 'pending', authenticated: 1, import_id: id, period_source: 'zip_and_member',
+        period_start: '2025-01-01', period_end: '2025-01-31' };
+    } };
+    const selected = () => sources(f.db, '2025-01').map(s => s.source);
+    await f.service(options).tick();
+    assert.deepEqual(selected(), ['banksalad']);
+    const failed = history(f.db).find(r => r.reason === reason);
+    const restart = f.service(options);
+    await restart.tick();
+    assert.deepEqual(selected(), ['banksalad']);
+    assert.equal(f.opens(), 3);
+    assert.equal(history(f.db).find(r => r.client_id === 1).reason, 'unresolved_candidate');
+    retry(f.db, failed.id);
+    blocked = false;
+    await restart.tick();
+    assert.deepEqual(selected(), ['banksalad']);
+    assert.deepEqual(history(f.db).filter(r => r.source === 'toss').map(r => r.reason),
+      ['multiple_candidates', 'multiple_candidates']);
+  });
+}
+
+test('an interrupted retry keeps the verified blocker even when absent from the next search', async t => {
+  const f = fixture(t);
+  mapToss(f.db);
+  f.add('toss', Buffer.from('a'));
+  f.add('toss', Buffer.from('b'));
+  const worker = f.service({ processSource(db, bytes) {
+    if (bytes.toString() === 'b') return { authenticated: 1, status: 'failed', reason: 'password_or_format' };
+    return synthetic(db, bytes);
+  } });
+  await worker.tick();
+  retry(f.db, history(f.db).find(r => r.status === 'failed').id);
+  const open = f.mailClient.openSource;
+  f.mailClient.openSource = async () => { throw new Error('offline'); };
+  await worker.tick();
+  const search = f.mailClient.search;
+  f.mailClient.search = async (...args) => ({ ...await search(...args), nextCursor: null });
+  await worker.tick();
+  assert.equal(sources(f.db, '2025-01').length, 0);
+
+  // Once the failed delivery resolves to the existing workbook, only one candidate remains.
+  f.mailClient.search = search;
+  f.mailClient.openSource = open;
+  const candidate = history(f.db).find(r => r.client_id === 1);
+  const { import_id, authenticated, period_start, period_end, period_source } = candidate;
+  await f.service({ processSource: () => ({
+    status: 'pending', import_id, authenticated, period_start, period_end, period_source,
+  }) }).tick();
+  assert.equal(sources(f.db, '2025-01')[0].import_id, candidate.import_id);
 });

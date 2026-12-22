@@ -23,7 +23,10 @@ RUN apt-get update \
 COPY --chown=node:node . .
 USER node
 RUN bash scripts/setup-reels-tests.sh
-RUN npm test
+RUN python3 -m venv /tmp/ledger-venv \
+    && /tmp/ledger-venv/bin/python3 -m pip install --no-cache-dir -r lib/ledger/requirements.txt
+ENV PATH="/tmp/ledger-venv/bin:${PATH}"
+RUN CI=true npm test
 
 FROM base AS runtime
 
