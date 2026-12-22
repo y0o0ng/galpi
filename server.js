@@ -261,6 +261,7 @@ const VOICE_TTS_INSTRUCTIONS = process.env.VOICE_TTS_INSTRUCTIONS;
 const VOICE_TTS_SPEED = process.env.VOICE_TTS_SPEED;
 const VOICE_SHORTCUT_ENABLED = process.env.VOICE_SHORTCUT_ENABLED === 'true';
 // MAIL-1 Provider 동기화. 실계정 인수 전까지 false 유지.
+const LEDGER_MAIL_ENABLED = process.env.LEDGER_MAIL_ENABLED === 'true';
 const MAIL_AGENT_ENABLED = process.env.MAIL_AGENT_ENABLED === 'true';
 const MAIL_REPLY_ENABLED = MAIL_AGENT_ENABLED && process.env.MAIL_REPLY_ENABLED === 'true';
 const MAIL_CLIENT_ENABLED = process.env.MAIL_CLIENT_ENABLED === 'true';
@@ -985,6 +986,19 @@ const mailClient = MAIL_CLIENT_ENABLED ? (() => {
   });
 })() : null;
 const gmailModifyTokens = mailAccountAuth?.gmailTokens('modify');
+const ledgerMail = (() => {
+  if (!MAIL_AGENT_ENABLED && !MAIL_CLIENT_ENABLED) return null;
+  try {
+    return require('./lib/ledger/mail/identity').loadConfig(process.env.LEDGER_MAIL_CONFIG || undefined);
+  } catch {
+    if (LEDGER_MAIL_ENABLED) console.warn('LEDGER_MAIL_CONFIG_UNAVAILABLE');
+    return null;
+  }
+})();
+const ledgerCollector = LEDGER_MAIL_ENABLED && mailClient && ledgerMail
+  ? require('./lib/ledger/mail/collector').createLedgerCollector({
+    db, mailClient, mailStore, config: ledgerMail, onError: () => console.warn('LEDGER_MAIL_SCAN_FAILED'),
+  }) : null;
 const mailClientActions = MAIL_CLIENT_WRITE_ENABLED ? (() => {
   const writer = createImapMailWriter(mailImapOptions);
   const gmail = createGmailMailWriter({ tokenSource: gmailModifyTokens });
@@ -1000,7 +1014,7 @@ const mailClientCompose = MAIL_CLIENT_ENABLED ? createMailClientCompose({
   credentialsFor: mailCredentialsFor, credentialVersion, writeEnabled: MAIL_CLIENT_WRITE_ENABLED, sendEnabled: MAIL_CLIENT_SEND_ENABLED,
 }) : null;
 const mailSmart = MAIL_CLIENT_SMART_ENABLED ? createMailSmart({
-  db, mailClient, agentStore: mailStore, model: MAIL_ANALYZER_MODEL,
+  db, mailClient, ledgerMail, agentStore: mailStore, model: MAIL_ANALYZER_MODEL,
   callModel: HAS_GPT ? async ({ model, system, input, schema, schemaName }) => {
     const response = await openai.responses.create({
       model,
@@ -1046,6 +1060,7 @@ const mailReplyService = MAIL_REPLY_ENABLED && HAS_GPT && GPT_RESPONSES_ENABLED 
 // 판단 없이 알림을 내보내는 것보다 낫고, 키가 생기면 쌓인 것부터 그대로 처리된다.
 const mailAnalyzer = MAIL_AGENT_ENABLED && HAS_GPT
   ? createMailAnalyzer({
+    ledgerMail,
     store: mailStore,
     providers: mailProviders,
     credentials: mailAgentCredentialsFor,
@@ -8723,6 +8738,7 @@ const httpServer = app.listen(PORT, HOST, () => {
     console.log('   메일:     Provider 동기화 worker 실행 중 (30초 tick, 계정별 5분)');
   }
   mailSmart?.start();
+  ledgerCollector?.start();
   if (newsCollector) {
     newsCollector.start();
     console.log(`   뉴스:     수집 worker 실행 중 (15분 tick, 관심별 6시간, 월 ${newsStore.monthlyCreditLimit} credits)`);
@@ -8808,6 +8824,7 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
     attachmentUploads.stop();
     mailAgent?.stop();
     mailSmart?.stop();
+    ledgerCollector?.stop();
     newsCollector?.stop();
     newsAnalyzer?.stop();
     newsPushDispatcher?.stop();

@@ -177,3 +177,62 @@ Phase 1 Python 가상환경을 활성화한 뒤 가상 파일과 임시 DB로 �
 ```sh
 node --test --test-isolation=none test/ledger-phase3.test.js test/ledger-phase2.test.js test/ledger.test.js test/runtime-paths.test.js test/database-migrations.test.js
 ```
+
+## Phase 4 — 네이버 발급 메일 자동 수집 (v53)
+
+기준 커밋은 `873266cf9a6a5064e63dd0c3046543ec25df86cb`다. 실행 중인 서버의 Mail Workspace 읽기 클라이언트만 사용한다. 전송·수정 권한이나 별도 로그인, AI 분석이 필요하지 않다. 기본값은 꺼짐이다. 수동 가져오기와 Phase 2·3의 정본 교체, 대조, 분류 계약은 유지한다.
+
+### 설정과 기동
+
+1. 서버에 Node 의존성과 Phase 1 Python 의존성을 설치하고 서비스의 PATH에서 가상환경의 python3를 찾을 수 있게 한다. 기존 네이버 계정은 active 상태여야 한다. `node scripts/register-mail-account.js list`로 대상 DB의 ID를 로컬에서 확인한다. 예전 네이버 로그인 ID는 비교할 때만 @naver.com을 보완한다. 저장된 계정과 자격증명은 수정하지 않는다.
+2. 저장소 밖의 기존 `~/.config/galpi/ledger.json`에 mail 객체를 추가한다. 대체 경로는 `LEDGER_MAIL_CONFIG`로 지정한다. 실행 사용자 소유의 일반 파일, 권한 600, 상위 디렉터리 700을 사용한다. 기존 toss와 banksalad 암호 문자열은 유지한다. 아래는 mail 객체를 포함한 **병합 예시**다. ID와 이름은 예시이며 이름은 발급 메일에서 '님' 앞까지다. 시작일은 KST 2026-12-22 00시부터다. 발급 조회 기간과 수집 시작일은 서로 다르다.
+
+```json
+{
+  "mail": {
+    "accountId": 1,
+    "username": "예시사용자",
+    "from": "2026-12-22"
+  }
+}
+```
+
+3. 서버의 `MAIL_CLIENT_ENABLED=true`와 `LEDGER_MAIL_ENABLED=true`가 모두 필요하다. 기존 MAIL_AGENT_ENABLED 값은 바꾸지 않는다. 설정을 준비한 후 서버를 재시작하면 즉시 한 번, 이후 15분 간격으로 실행한다. 계정·사용자명·시작일은 기동 시 읽고, 암호는 각 복호화 시 Python에서 다시 읽는다. 설정이 없거나 권한이 맞지 않으면 수집기를 시작하지 않는다. 실제 운영 적용 전에는 LEDGER_MAIL_ENABLED=false를 유지한다.
+
+### 원문 식별과 수신 측 인증
+
+- 계정 ID 하나만 지정해 `mailClient.search`로 발신자별 검색 페이지를 모두 읽는다. 내부 수신 시각 기준 시작일을 한 번 더 검사한다. 검색 결과는 후보일 뿐이며 `openSource(id, accountId)`가 기존 IMAP 위치와 원본 검증을 통과한 뒤 원문을 다시 파싱한다. IMAP EXAMINE·PEEK를 사용하고 읽음 처리·이동·삭제를 하지 않는다.
+- 토스는 `no.reply@mail.tossbank.com`, 제목 `[토스뱅크] 요청하신 거래내역 엑셀파일을 보내드립니다.`, 첨부 `토스뱅크_거래내역.xlsx`다.
+- 뱅크샐러드는 `export-noreply@banksalad.com`, 제목 `사용자명님의 뱅크샐러드 엑셀 내보내기 데이터 (YYYY-MM-DD HH:mm:ss)`, 첨부 `사용자명님_YYYY-MM-DD~YYYY-MM-DD.zip`다. 두 위치의 이름은 설정과 같아야 한다. 원문 From·Subject·Message-ID가 각각 하나이고 인라인을 제외한 첨부가 하나인 경우만 처리한다.
+- 2026-12-21의 두 실제 샘플에서 네이버의 단일 ARC 체인과 mx.naver.com의 수신 판정을 확인했다. mailauth의 ARC 전용 검증으로 본문과 서명, 봉인을 검증한다. 봉인과 메시지 서명은 모두 naver.com, arc-20180730, rsa-sha256이어야 한다. From·Subject·Message-ID 서명과 전체 본문 보호를 요구한다. 서명된 ARC-Authentication-Results에서 해당 발신 도메인의 DMARC pass와 DKIM pass(header.i)를 모두 확인한다. 임의 Authentication-Results 문자열은 인정하지 않는다. DNS 조회는 `arc-20180730._domainkey.naver.com` TXT로 제한한다. 키 교체·다중 체인 등 미확인 형식은 자동 승인하지 않는다.
+- 기존 메일 에이전트와 Workspace의 분류·일정 추출은 해당 발급 메일을 모델 호출 전에 제외한다. 수집이 꺼져 있어도 적용한다. 설정이 없으면 네이버 발급 형식 및 제목·첨부 이름의 일치를 사용한다. 일반 안내 메일은 기존 정책을 유지한다. 인증이 불확실해도 해당 발급 메일은 AI로 보내지 않는다.
+
+### 저장·기간·선택
+
+서버 프로세스 안에서는 동시 실행을 합친다. 매회 시작일부터 재검색하며 v53의 `ledger_mail_history`가 계정과 검증된 메일 클라이언트 ID별 처리 상태를 보관한다. 원문·첨부 SHA-256, 인증 여부, 수신 시각, 가져오기 ID, 기간과 근거, 처리 횟수와 상태 코드로 추적한다. 메일 원문과 암호를 이력에 넣지 않는다. 첨부 처리 워커에서 인증 후 암호화된 첨부만 Python 표준입력으로 전달한다. 평문 파일을 만들지 않는다. 기존 saveImport의 출처와 복호화 XLSX 해시로 중복을 방지한다. 저장 직후 중단돼도 다음 시도에서 같은 가져오기 ID를 복구한다.
+
+토스는 XLSX 내부 기간(xlsx)을 쓴다. 뱅크샐러드는 ZIP의 날짜와 내부의 단일 암호화된 `YYYY-MM-DD~YYYY-MM-DD.xlsx` 이름을 비교한다(zip_and_member). 시트에 명시된 기간도 일치해야 한다. 수신일·제목·거래 시각으로 기간을 추정하지 않는다. 거래가 한 행이라도 기간 밖이면 자동 선택하지 않는다. 파싱 가능한 자료는 가져온 뒤 보류한다. 인증 실패 또는 필수 메타데이터 파싱 실패 시 원본은 메일에 남기고 불완전한 거래를 저장하지 않는다.
+
+검색이 완결되고 일시 오류가 없는 출처부터 독립적으로 등록한다. KST 기준 이미 끝난 달의 1일부터 말일까지인 단일 월만 허용한다. 토스는 등록된 발급 계좌별, 뱅크샐러드는 출처별로 후보를 묶는다. 서로 다른 가져오기가 둘 이상이면 전부 보류한다. 같은 XLSX의 중복 수신은 후보 하나로 본다. 기존 정본이 없는 경우에만 트랜잭션 안에서 selectMonth를 호출한다. 자동 교체·삭제는 없다.
+
+### 확인과 재시도
+
+```sh
+npm run ledger -- mail-status
+npm run ledger -- mail-history
+npm run ledger -- mail-retry 12
+npm run ledger -- sources 2026-11
+```
+
+- mail-status는 출처별 마지막 검색 시각과 검색 실패(account_unavailable, scan_incomplete)를 보여준다. 검색 성공은 발급 파일 도착을 뜻하지 않는다. 아직 검색하지 않은 출처에는 행이 없다.
+- mail-history에서 selected는 신규 정본, duplicate는 동일 자료, pending은 후보 비교 대기, excluded는 원문 불일치다. retry는 다음 주기에 다시 원문을 확인한다. failed의 password_or_format은 외부 설정 또는 파일 확인이 필요하다.
+- review 사유는 sender_unverified(인증), invalid_period·period_conflict·outside_period(기간), not_single_full_month(부분·복수 월), month_open(진행 중), account_unmapped(미등록), existing_source(재발급), multiple_candidates·selection_conflict(충돌)다. 미등록과 진행 중인 달은 이후 주기에 다시 평가한다. 여러 후보 또는 재발급 자료는 compare 후 직접 select 또는 replace로 결정한다.
+- mail-retry의 숫자는 이력 ID다. failed·review·retry를 다음 수집 주기에 다시 검증하도록 요청한다. 원문이 검색 범위에 남아 있어야 한다. 재시도로 발신자 인증이나 정본 보호를 우회할 수 없다.
+
+### 검증 범위
+
+```sh
+node --test --test-isolation=none test/ledger*.test.js test/mail-*.test.js test/database-migrations.test.js test/runtime-paths.test.js
+```
+
+실제 두 발급 샘플은 사용자 승인 아래 읽기 전용으로 검색·원문 식별·ARC 검증·AI 제외 조건과 읽음 상태 유지를 확인했다. 뱅크샐러드 ZIP 내부 이름과 외부 기간의 일치도 확인했다. 실제 암호 복호화·저장과 Pi 상시 실행은 검증하지 않았다. 암호화 파일 복호화와 자동 등록, 재시도·충돌은 가상 메일 및 임시 DB에서 검증한다.

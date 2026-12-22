@@ -48,3 +48,6 @@ with pyzipper.AESZipFile(root / 'bank.zip', 'w', encryption=pyzipper.WZ_AES) as 
 for currency, name in [(None, 'missing'), ('USD', 'foreign')]:
     sheet['H4'] = currency
     book.save(root / f'{name}.xlsx')
+with pyzipper.AESZipFile(root / 'statement.zip', 'w', encryption=pyzipper.WZ_AES) as archive:
+    archive.setpassword(secret.encode())
+    archive.write(root / 'bank.xlsx', '2025-01-01~2025-01-31.xlsx')

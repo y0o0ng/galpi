@@ -8,10 +8,14 @@ const { addAccount, setEconomicType, addAlias, unmapped } = require('../lib/ledg
 const { candidate, compare, selectMonth, sources } = require('../lib/ledger/months');
 const { report } = require('../lib/ledger/match');
 const { classifyMonth } = require('../lib/ledger/classify');
+const { history, retry } = require('../lib/ledger/mail/history');
 const { statistics } = require('../lib/ledger/statistics');
 
 function execute(db, command, args) {
   switch (command) {
+    case 'mail-status': return db.prepare('SELECT * FROM ledger_mail_scans ORDER BY account_id, source').all();
+    case 'mail-history': return history(db);
+    case 'mail-retry': return retry(db, ...args);
     case 'economic-type': return setEconomicType(db, ...args);
     case 'classify': return classifyMonth(db, ...args);
     case 'stats': return statistics(classifyMonth(db, ...args));
@@ -37,7 +41,7 @@ function execute(db, command, args) {
 }
 
 function main([command, ...args]) {
-  const write = ['account', 'alias', 'select', 'replace', 'economic-type'].includes(command);
+  const write = ['account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry'].includes(command);
   const db = new Database(resolveRuntimePaths().dbPath, { fileMustExist: true, readonly: !write });
   try {
     if (write) runDatabaseMigrations(db);

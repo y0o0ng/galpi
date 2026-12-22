@@ -511,3 +511,27 @@ test('calendar year direction comes from the source tense, independently of a de
     });
   }
 });
+
+test('Naver statement bypasses classification and calendar but the same sender can send ordinary mail', async t => {
+  const f = fixture(t);
+  f.overrideSource(source => ({ ...source, account: { ...source.account, provider: 'naver' } }));
+  const { id } = f.add({ providerId: 'statement' });
+  const makeRaw = subject => Buffer.from([
+    'From: no.reply@mail.tossbank.com', 'Subject: ' + subject,
+    'Content-Type: multipart/mixed; boundary=x', '', '--x', 'Content-Type: application/octet-stream',
+    'Content-Disposition: attachment; filename="토스뱅크_거래내역.xlsx"', '', 'test', '--x--', '',
+  ].join('\r\n'));
+  f.raws.set(id, makeRaw('[토스뱅크] 요청하신 거래내역 엑셀파일을 보내드립니다.'));
+  await f.smart.analyze([id], 'both');
+  await f.smart.tick();
+  await f.smart.tick();
+  assert.equal(f.calls.length, 0);
+  const jobs = (await f.smart.results([id])).results[0].jobs;
+  assert.equal(jobs.length, 2);
+  assert.ok(jobs.every(job => job.state === 'skipped' && job.code === 'LEDGER_STATEMENT_SKIP'));
+  const other = f.add({ providerId: 'notice' });
+  f.raws.set(other.id, makeRaw('일반 안내'));
+  await f.smart.analyze([other.id], 'classification');
+  await f.smart.tick();
+  assert.equal(f.calls.length, 1);
+});

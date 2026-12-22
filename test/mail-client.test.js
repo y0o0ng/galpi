@@ -1171,3 +1171,12 @@ test('Workspace downloads only the selected verified non-inline attachment', asy
   assert.equal(file.bytes.toString(), FILE_CONTENT + '\n');
   await assert.rejects(f.service.attachment(id, 1), { code: 'MAIL_CLIENT_ATTACHMENT_NOT_FOUND' });
 });
+
+test('legacy bare Naver IMAP account compares the full login without accepting other users', async t => {
+  const f = fixture(t);
+  const account = f.addAccount('naver', 'test');
+  assert.equal((await f.service.mailboxes(account)).source.status, 'fresh');
+  const other = fixture(t);
+  const mismatch = other.addAccount('naver', 'different');
+  await assert.rejects(other.service.mailboxes(mismatch), { code: 'MAIL_CLIENT_ACCOUNT_MISMATCH' });
+});

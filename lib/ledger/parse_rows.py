@@ -71,17 +71,27 @@ def timestamp(cell, clock):
     return day.isoformat() + ('T' + inline if inline else '')
 
 
-def metadata(lines, toss):
+class PeriodError(ValueError):
+    pass
+
+
+def metadata(lines, toss, mail=False):
     account = start = end = None
     for line in lines:
         if toss and (match := re.search(r'(?:계좌\s*번호|발급\s*대상\s*계좌|조회\s*계좌)\s*[:：]?\s*(.+)', line)):
             account = match[1].strip()
         if re.search(r'(조회|거래|발급)\s*기간', line):
-            start, end = [date(*map(int, parts)).isoformat() for parts in re.findall(DATE, line)]
-            if start > end:
-                raise ValueError()
-    if toss and not (account and start):
+            try:
+                first, last = [date(*map(int, parts)).isoformat() for parts in re.findall(DATE, line)]
+            except ValueError as error:
+                raise PeriodError() from error
+            if first > last or (mail and start and (start, end) != (first, last)):
+                raise PeriodError()
+            start, end = first, last
+    if toss and not account:
         raise ValueError()
+    if toss and not start:
+        raise PeriodError()
     return dict(account=account, start=start, end=end)
 
 
@@ -135,7 +145,7 @@ def read_sheet(sheet, rows, fields=None):
     return lines
 
 
-def parse(book, source):
+def parse(book, source, mail=False):
     rows = []
     if source == 'toss':
         lines = read_sheet(book[TOSS], rows, TOSS_FIELDS)
@@ -143,4 +153,4 @@ def parse(book, source):
         lines = read_sheet(book[BANK], rows, BANK_FIELDS)
         if SNAPSHOT in book:
             read_sheet(book[SNAPSHOT], rows)
-    return dict(rows=rows, **metadata(lines, source == 'toss'))
+    return dict(rows=rows, **metadata(lines, source == 'toss', mail))

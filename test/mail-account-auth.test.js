@@ -213,3 +213,14 @@ test('managed credentials cannot be stored under the Vault or read from a public
   fs.writeFileSync(file, '{}', { mode: 0o644 });
   assert.throws(() => create(), { code: 'MAIL_CLIENT_ACCOUNT_STORAGE_UNAVAILABLE' });
 });
+
+test('legacy bare Naver login accepts only its corresponding credentials', t => {
+  const { store, create } = fixture(t);
+  const account = store.registerAccount({ provider: 'naver', address: 'owner' });
+  assert.equal(create().imapCredentials(account).user, 'owner');
+  const withLogin = user => create({ imap: { naver: { ...imap.naver, user } } }).imapCredentials(account);
+  assert.equal(withLogin('owner@naver.com').user, 'owner@naver.com');
+  assert.deepEqual(withLogin('other@naver.com'), {});
+  assert.deepEqual(withLogin('owner@example.com'), {});
+  assert.equal(store.getAccount(account.id).address, 'owner');
+});

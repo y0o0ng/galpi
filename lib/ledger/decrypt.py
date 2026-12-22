@@ -21,18 +21,25 @@ def password(config, source):
 
 
 def workbook_bytes(source, file, config):
-    data = Path(file).read_bytes()
+    return decrypt_bytes(source, Path(file).read_bytes(), config)[0]
+
+
+def decrypt_bytes(source, data, config, mail=False):
     if zipfile.is_zipfile(io.BytesIO(data)):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             if 'xl/workbook.xml' in archive.namelist():
-                return data
+                if mail:
+                    raise ValueError()
+                return data, None
         if source != 'banksalad':
             raise ValueError()
         import pyzipper
         with pyzipper.AESZipFile(io.BytesIO(data)) as archive:
             member, = [entry for entry in archive.infolist()
                        if entry.filename.lower().endswith('.xlsx')]
-            return archive.read(member, pwd=password(config, source).encode())
+            if mail and (not member.flag_bits & 1 or member.file_size > 64 * 1024 * 1024):
+                raise ValueError()
+            return archive.read(member, pwd=password(config, source).encode()), member.filename
     if source != 'toss':
         raise ValueError()
     import msoffcrypto
@@ -40,4 +47,4 @@ def workbook_bytes(source, file, config):
     office.load_key(password=password(config, source), verify_password=True)
     output = io.BytesIO()
     office.decrypt(output, verify_integrity=True)
-    return output.getvalue()
+    return output.getvalue(), None
