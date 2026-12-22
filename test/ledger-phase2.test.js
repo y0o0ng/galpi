@@ -21,7 +21,7 @@ const end = '2024-02-29';
 function setup(t) {
   const db = new Database(':memory:');
   t.after(() => db.close());
-  for (const version of [50, 51]) migrations.find(m => m.version === version).up(db);
+  for (const version of [50, 51, 52]) migrations.find(m => m.version === version).up(db);
   const { id } = addAccount(db, 'account', 'A');
   addAlias(db, 'toss', '001', 'account', id);
   addAlias(db, 'banksalad', '통장', 'account', id);
@@ -205,4 +205,9 @@ test('CLI upgrades v50 and reports only selected monthly transactions', t => {
   cli('select', jan, '1', start, end);
   assert.deepEqual(cli('summary', jan), { matched: 0, unmatched: 1, review: 0 });
   assert.equal(cli('report', jan).results[0].status, 'unverified');
+  assert.equal(cli('stats', jan).total.gross_expense, 10);
+  assert.equal(cli('economic-type', String(account.id), 'points').economic_type, 'points');
+  assert.equal(cli('classify', jan).rows[0].classification, 'points');
+  assert.equal(cli('stats', jan).total.points_used, 10);
+  assert.equal(cli('stats', jan).total.gross_expense, 0);
 });

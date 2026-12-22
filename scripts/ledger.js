@@ -4,12 +4,17 @@ require('dotenv').config();
 const Database = require('better-sqlite3');
 const { resolveRuntimePaths } = require('../lib/runtime-paths');
 const { runDatabaseMigrations } = require('../lib/database-migrations');
-const { addAccount, addAlias, unmapped } = require('../lib/ledger/accounts');
+const { addAccount, setEconomicType, addAlias, unmapped } = require('../lib/ledger/accounts');
 const { candidate, compare, selectMonth, sources } = require('../lib/ledger/months');
 const { report } = require('../lib/ledger/match');
+const { classifyMonth } = require('../lib/ledger/classify');
+const { statistics } = require('../lib/ledger/statistics');
 
 function execute(db, command, args) {
   switch (command) {
+    case 'economic-type': return setEconomicType(db, ...args);
+    case 'classify': return classifyMonth(db, ...args);
+    case 'stats': return statistics(classifyMonth(db, ...args));
     case 'account': return addAccount(db, ...args);
     case 'alias': return addAlias(db, ...args);
     case 'unmapped': return unmapped(db);
@@ -32,7 +37,7 @@ function execute(db, command, args) {
 }
 
 function main([command, ...args]) {
-  const write = ['account', 'alias', 'select', 'replace'].includes(command);
+  const write = ['account', 'alias', 'select', 'replace', 'economic-type'].includes(command);
   const db = new Database(resolveRuntimePaths().dbPath, { fileMustExist: true, readonly: !write });
   try {
     if (write) runDatabaseMigrations(db);

@@ -370,6 +370,7 @@ test('schema v25 preserves historical shortcut replay behavior and constrains ca
     { version: 49, name: 'mail_client_contacts' },
     { version: 50, name: 'ledger_imports' },
     { version: 51, name: 'ledger_month_sources' },
+    { version: 52, name: 'ledger_economic_type' },
   ]);
   assert.equal(result.currentVersion, LATEST_SCHEMA_VERSION);
   assert.deepEqual(
@@ -1117,6 +1118,7 @@ test('schema v42 adds the reels candidate everyday_door column and keeps existin
     { version: 49, name: 'mail_client_contacts' },
     { version: 50, name: 'ledger_imports' },
     { version: 51, name: 'ledger_month_sources' },
+    { version: 52, name: 'ledger_economic_type' },
   ]);
   assert.deepEqual(runDatabaseMigrations(db).applied, []);
   assert.deepEqual(
@@ -1143,6 +1145,7 @@ test('schema v47 preserves existing mail receipts and reserves a draft version o
     { version: 49, name: 'mail_client_contacts' },
     { version: 50, name: 'ledger_imports' },
     { version: 51, name: 'ledger_month_sources' },
+    { version: 52, name: 'ledger_economic_type' },
   ]);
   assert.equal(db.prepare('SELECT state FROM mail_reply_attempts').get().state, 'sent');
   assert.equal(db.prepare('SELECT state FROM mail_client_action_receipts').get().state, 'confirmed');
@@ -1170,6 +1173,7 @@ test('schema v48 adds an empty smart queue while preserving old receipts and tas
     { version: 48, name: 'mail_workspace_smart' }, { version: 49, name: 'mail_client_contacts' },
     { version: 50, name: 'ledger_imports' },
     { version: 51, name: 'ledger_month_sources' },
+    { version: 52, name: 'ledger_economic_type' },
   ]);
   assert.equal(db.prepare('SELECT state FROM mail_client_compose_receipts WHERE request_id=?').get('prior-compose').state, 'sent');
   assert.deepEqual(db.prepare('SELECT * FROM assistant_tasks').all(), priorTasks);

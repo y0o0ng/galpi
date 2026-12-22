@@ -120,3 +120,60 @@ Phase 1 가상환경을 활성화하고 다음 명령을 실행한다. 가상 �
 ```sh
 node --test --test-isolation=none test/ledger-phase2.test.js test/ledger.test.js test/runtime-paths.test.js test/database-migrations.test.js
 ```
+
+## Phase 3 — 거래의 의미와 월별 통계 (v52)
+
+기준 커밋은 `b1b72f221ccfee324ded8b305ace8155f1645ab6`이다. Phase 2에서 선택한 정본과 계좌 매핑을 그대로 사용한다. 영구 저장하는 새 값은 `ledger_accounts.economic_type`뿐이다. 원본 행, 매칭, 거래별 분류와 관계를 덮어쓰거나 별도의 정제 거래 ID를 만들지 않는다.
+
+### 실행
+
+기존 갈피 DB의 경로와 환경변수 우선순위는 Phase 1과 같다. 서버 기동이나 가계부 쓰기 명령으로 v52를 적용한다. 조회 명령은 마이그레이션을 실행하지 않는다. 아래 ID는 예시이므로 먼저 accounts에서 실제 계좌와 종류를 확인한다.
+
+```sh
+npm run ledger -- accounts
+npm run ledger -- economic-type 4 wallet
+npm run ledger -- economic-type 5 points
+npm run ledger -- classify 2026-02
+npm run ledger -- stats 2026-02
+```
+
+기존 및 신규 account·credit의 초기값은 money, 독립 debit·other의 초기값은 unknown이다. 이름을 보고 추론하지 않는다. economic-type 명령은 money(금융계좌·신용), wallet(충전식 전자지갑), points(비현금성 포인트), unknown(미확인) 중 하나를 지정한다. 같은 실제 계좌의 별칭은 이 속성을 공유한다. 속성 변경은 과거 월을 다시 조회할 때도 적용된다. classify에는 거래명과 계좌 관련 필드가 포함되므로 로컬에서만 확인한다.
+
+### 분류 입력과 근거
+
+`lib/ledger/classify.js`는 읽기 전용 트랜잭션에서 요청 월까지 선택된 월별 보고서를 시간 순으로 읽는다. 이전 달은 환불 대조에만 사용하며 요청 월의 결과만 반환한다. 선택되지 않은 발급 파일과 미래 월은 읽지 않는다. 대조에 필요한 과거 월의 정본 충돌도 Phase 2와 같이 조회 실패로 처리한다.
+
+- `status`는 Phase 2 대조 상태, `review_reason`과 `match_review_reason`은 해당 단계의 검토 사유다. `classification`과 `reason`은 Phase 3 판정과 근거다. `primary`는 금액·잔액·거래 시각을 포함한 원본이고 `counterpart`는 같은 거래의 다른 출처 참조다. 이체나 환불의 별개 거래는 `related`에 출처·가져오기 ID·시트·행 번호로 표시한다.
+- matched는 토스 원본을 한 번만 계산한다. 뱅크샐러드 분류와 결제수단은 auxiliary에 유지하고 거래 유형(bank_type)은 counterpart가 가리키는 원본에서 읽는다. unverified는 뱅크샐러드 자체의 유형과 분류를 쓴다.
+- review는 분류를 보류하고 확정 통계에서 제외한다. 매핑된 toss_only는 매칭 충돌이 있어도 판정한다. 보류 외 0원은 neutral, unknown의 비영 거래는 unclassified, points의 비영 거래는 points다.
+
+### 판정 순서
+
+1. 토스 양수 프로모션입금과 이자입금은 각각 income의 reward와 interest다. 뱅크샐러드의 상충 유형은 보존하되 이체나 환불로 뒤집지 않는다. 음수인 경우 보류한다.
+2. 체크카드결제와 뱅크샐러드 수입·이체 또는 본인 이체 분류가 충돌하면 unclassified다. 명확한 충돌이 없는 음수 체크카드결제는 expense다.
+3. `lib/ledger/relations.js`는 양쪽 모두 뱅크샐러드 유형이 이체이고 적어도 한쪽 대분류 또는 소분류가 내계좌이체·저축인 거래를 대조한다. 서로 다른 실제 계좌, 절댓값 동일, 반대 부호, 같은 KST 초를 먼저 적용한다. 남은 거래에서 같은 분을 확인한다. 날짜만 있는 행은 연결하지 않는다. 각 단계에서 모든 후보를 먼저 찾고 상호 유일한 경우만 연결한다. 초 단위 충돌 당사자는 분 단계로 넘기지 않는다.
+4. 입금 대상이 wallet이면 양쪽 모두 charge, 그 외에는 transfer다. 연결이 없으면 본인 이체 근거가 있는 이체 행만 transfer_estimated다. 일반 이체는 unclassified다. 본인 이체 분류와 다른 거래 유형이 충돌하면 확정하지 않는다.
+5. 뱅크샐러드 양수 수입은 income, 음수 지출은 expense, 양수 지출은 refund다. 음수 수입이나 근거 없는 일반 입출금은 unclassified다. 부호만으로 수입이나 지출을 만들지 않는다.
+6. 직접적인 환불 근거가 없는 양수 체크카드결제는 같은 계좌에서 반대 부호·동일 절댓값·동일한 비어 있지 않은 거래명의 이전 expense만 찾는다. 이름은 앞뒤 공백 제거, 연속 공백 정리, 소문자 변환만 한다. 공통 시간 정밀도에서 선후가 확실해야 하므로 같은 날짜에 시각이 없는 경우 연결하지 않는다. 직접 환불을 포함한 해당 월 후보 중 상호 유일한 쌍만 연결한다. 직접 환불은 상대가 없어도 refund다. 추론 후보가 모호하면 unclassified다. 이전 달에 이미 연결된 지출은 재사용하지 않는다.
+
+### 통계 읽기
+
+`lib/ledger/statistics.js`는 거래 발생 월에 따라 계산한다. `total`과 함께 `by_source.toss`(matched·toss_only), `by_source.unverified`(뱅크샐러드 미대조)의 기여분을 반환한다. 금액은 원본 그대로 두고 통계의 입출금 규모는 양수로 표시한다.
+
+| 항목 | 기준 |
+| --- | --- |
+| income, gross_expense, refund | 수입, 환불 차감 전 지출, 실제 환불 발생액 |
+| net_expense | gross_expense − refund. 환불이 많은 달에는 음수도 허용한다. |
+| transfer, charge | 한 쌍의 출금 쪽에서만 한 번 집계한다. 두 행 모두 수입·지출에서 제외한다. |
+| transfer_estimated, unclassified | 각각 건수(count), 입금(inflow), 출금(outflow)을 분리한다. |
+| points_earned, points_used | 포인트 적립과 사용이다. 현금 합계에 포함하지 않는다. |
+| neutral_count | 0원 거래 건수다. |
+| review | Phase 2 보류 건수와 입출금 규모를 total 밖에 표시한다. 미분류와 중복 집계하지 않는다. |
+
+### Phase 3 검증
+
+Phase 1 Python 가상환경을 활성화한 뒤 가상 파일과 임시 DB로 실행한다.
+
+```sh
+node --test --test-isolation=none test/ledger-phase3.test.js test/ledger-phase2.test.js test/ledger.test.js test/runtime-paths.test.js test/database-migrations.test.js
+```
