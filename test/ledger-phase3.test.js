@@ -183,3 +183,41 @@ test('a prior refund consumes its expense and a direct refund needs no matching 
   assert.deepEqual(result.rows.map(r => r.classification), ['unclassified', 'refund']);
   assert.equal(statistics(result).total.net_expense, -80);
 });
+
+test('card transfer evidence links both wallet legs and counts the charge once', t => {
+  const db = fixture(t, [['10:00:01', -60, '체크카드결제']], [
+    ['10:00:01', -60, '이체', 'A', '내계좌이체'], ['10:00:01', 60, '이체', 'W'],
+  ]);
+  const result = classifyMonth(db, jan);
+  const card = result.rows.find(r => r.status === 'matched');
+  const wallet = result.rows.find(r => r.status === 'unverified');
+  assert.equal(result.rows.length, 2);
+  for (const [row, other] of [[card, wallet], [wallet, card]]) {
+    assert.equal(row.classification, 'charge');
+    assert.equal(row.reason, 'paired_transfer_second');
+    const { source, import_id, sheet, row_number } = other.primary;
+    assert.deepEqual(row.related, { source, import_id, sheet, row_number });
+  }
+  const { total, by_source } = statistics(result);
+  assert.deepEqual([total.charge, total.transfer, total.income, total.gross_expense], [60, 0, 0, 0]);
+  assert.deepEqual([by_source.toss.charge, by_source.unverified.charge], [60, 0]);
+});
+
+test('card transfers accept a minute counterpart hint but keep missing and ambiguous cases on hold', t => {
+  const db = fixture(t, [
+    ['10:00:01', -10, '체크카드결제'], ['11:00:01', -20, '체크카드결제'], ['12:00:01', -30, '체크카드결제'],
+  ], [
+    ['10:00:01', -10, '이체', 'A'], ['10:00', 10, '이체', 'B', '저축'],
+    ['11:00:01', -20, '이체', 'A', '저축'],
+    ['12:00:01', -30, '이체', 'A', '내계좌이체'], ['12:00:01', 30, '이체', 'B'],
+    ['12:00:01', 30, '이체', 'W'], ['12:00', 30, '이체', 'C', '저축'],
+  ]);
+  const cards = classifyMonth(db, jan).rows.filter(r => r.status === 'matched');
+  assert.equal(cards[0].classification, 'transfer');
+  assert.equal(cards[0].reason, 'paired_transfer_minute');
+  for (const row of cards.slice(1)) {
+    assert.equal(row.classification, 'unclassified');
+    assert.equal(row.reason, 'card_conflict');
+    assert.equal(row.related, undefined);
+  }
+});
