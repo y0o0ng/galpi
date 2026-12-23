@@ -48,6 +48,13 @@ def columns(header, start, end, investment=False):
     return fields
 
 
+def check_section_end(section, headers):
+    if section and not headers:
+        raise ValueError('missing_header')
+    if section == '재무현황':
+        raise ValueError('missing_finance_end')
+
+
 def parse(rows):
     items = []
     section = sides = None
@@ -63,8 +70,7 @@ def parse(rows):
         title = re.sub(r'^\d+[.)]', '', first)
         if sum(bool(v) for v in labels) == 1 and (title in ('재무현황', '투자현황')
                                                 or (title != first and title.endswith('현황'))):
-            if section and not headers:
-                raise ValueError('missing_header')
+            check_section_end(section, headers)
             section = title if title in ('재무현황', '투자현황') else None
             if section and section in seen:
                 raise ValueError('duplicate_section')
@@ -88,6 +94,11 @@ def parse(rows):
                     raise ValueError('missing_sides')
             continue
         if first in ('총자산', '총부채', '순자산', '총계', '합계'):
+            if section == '재무현황':
+                left, right = sides
+                # Only the paired labels establish completeness. Ignore all total values.
+                if len(labels) <= right or labels[left] != '총자산' or labels[right] != '총부채':
+                    raise ValueError('missing_finance_end')
             section = None
             continue
         if section == '재무현황':
@@ -110,8 +121,7 @@ def parse(rows):
             amounts = {k: number(v) for k, v in values.items()}
             items.append(dict(sheet=row['sheet'], row_number=row['row_number'], side=side,
                               type=types[side], product=product, institution=institution, **amounts))
-    if section and not headers:
-        raise ValueError('missing_header')
+    check_section_end(section, headers)
     if not any(i['side'] in ('asset', 'liability') for i in items):
         raise ValueError('missing_finance')
     with localcontext() as ctx:

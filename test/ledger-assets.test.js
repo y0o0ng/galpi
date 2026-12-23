@@ -18,7 +18,7 @@ function fixture(t) {
   return db;
 }
 
-function add(db, key, amount = '0.100000000000000001') {
+function add(db, key, amount = '0.100000000000000001', ending) {
   const rows = [
     ['기타'], ['7. 재무현황'], ['자산', null, null, '부채'],
     ['항목', '상품명', '금액', '항목', '상품명', '금액'],
@@ -28,9 +28,11 @@ function add(db, key, amount = '0.100000000000000001') {
     ['8.보험현황'], ['9.투자현황'],
     ['투자상품종류', '금융사', '상품명', '투자원금', '평가금액', '수익률'],
     ['주식', '예제', '가상', 100, 110, 0.1], ['총계'], ['=SUM(D15)'],
-  ].map((values, i) => ({ sheet: '뱅샐현황', number: i + 3, kind: 'snapshot', raw: JSON.stringify(values) }));
+  ];
+  if (ending) rows.splice(8, rows.length - 8, ...ending);
+  const snapshots = rows.map((values, i) => ({ sheet: '뱅샐현황', number: i + 3, kind: 'snapshot', raw: JSON.stringify(values) }));
   return saveImport(db, { source: 'banksalad', digest: key.repeat(64), account: null,
-    start: '2025-01-01', end: '2025-01-31', rows }).id;
+    start: '2025-01-01', end: '2025-01-31', rows: snapshots }).id;
 }
 
 const stamp = '2026-02-01T00:00:00';
@@ -103,4 +105,30 @@ test('asset CLI reopens the same database and exposes details, pending issues an
   assert.equal(cli('asset-detail', stamp).items.length, 5);
   assert.equal(cli('asset-investments', stamp).items.length, 1);
   assert.deepEqual(cli('asset-issues'), []);
+});
+
+test('truncated finance sections fail even on re-extraction and never replace a complete month', t => {
+  const db = fixture(t);
+  runDatabaseMigrations(db);
+  const good = add(db, 'a');
+  extract(db, good, stamp);
+  const endings = [
+    [], [['8.보험현황']], [['9.투자현황']], [['총자산']], [[null, null, null, '총부채']],
+    [['순자산']], [['총계']], [['총자산', '총부채']], [['총자산'], [null, null, null, '총부채']],
+  ];
+  for (const [index, ending] of endings.entries()) {
+    const id = add(db, String(index), 99, ending);
+    const issued = '2026-02-02T00:00:0' + index;
+    if (!index) {
+      // A previous parser accepted this partial sheet.
+      db.prepare("INSERT INTO ledger_asset_issues VALUES (?, ?, 'manual')").run(id, issued);
+      db.prepare("INSERT INTO ledger_asset_snapshots VALUES (?, '{}', NULL)").run(id);
+      assert.equal(latest(db).import_id, id);
+    }
+    const result = extract(db, id, issued);
+    assert.equal(result.status, 'failed');
+    assert.equal(result.reason, 'missing_finance_end');
+    assert.equal(result.total_assets, null);
+    assert.equal(latest(db).import_id, good);
+  }
 });
