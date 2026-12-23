@@ -242,3 +242,65 @@ node --test --test-isolation=none test/ledger*.test.js test/mail-*.test.js test/
 ```
 
 실제 두 발급 샘플은 사용자 승인 아래 읽기 전용으로 검색·원문 식별·ARC 검증·AI 제외 조건과 읽음 상태 유지를 확인했다. 뱅크샐러드 ZIP 내부 이름과 외부 기간의 일치도 확인했다. 실제 암호 복호화·저장과 Pi 상시 실행은 검증하지 않았다. 암호화 파일 복호화와 자동 등록, 재시도·충돌은 가상 메일 및 임시 DB에서 검증한다.
+
+## Phase 5-1 — 뱅크샐러드 자산 현황과 발급 이력 (v54)
+
+### 원본과 발급 시각
+
+기준 커밋은 `04e662b`다. v54는 기존 원본을 변경하거나 발급 시각을 채우지 않는다.
+`ledger_asset_snapshots`는 뱅크샐러드 import 하나당 추출 결과 JSON 또는 실패 사유를 저장한다.
+`ledger_asset_issues`의 키는 (import_id, issued_kst)다. 동일 출처의 동일 복호화 XLSX는
+Phase 1 해시 규칙에 따라 같은 import를 쓴다. 같은 시각에 다시 수신하거나 재실행해도
+이력은 하나다. 동일 파일 내용으로 다른 시각에 발급한 경우 추출 결과를 공유하고 이력을 구분한다.
+
+- 메일에서는 원문 식별과 발신자 인증을 통과한 제목의 발급 시각을 KST 초 단위로 기록한다.
+  origin은 mail 또는 manual이다. 같은 키에 인증 근거가 추가되면 mail을 우선한다.
+- 발급 시각은 자산 현황을 관측한 시점이다. 거래 조회 기간, 메일 수신일, DB 저장 시각으로
+  추정하지 않는다. 직접 가져온 파일과 v53 자료는 발급 시각을 명시할 때까지 보류한다.
+- 거래 저장을 먼저 커밋하고 첨부 처리 워커에서 자산을 별도로 추출한다. 부분 월·복수 월 등
+  거래 정본 보류와 자산 처리는 독립적이다. 자산 실패는 거래 원본과 정본 선택을 취소하지 않는다.
+  이미 정상 추출한 동일 원본은 일시적인 재실행 실패로 덮어쓰지 않는다.
+
+### 추출과 합산
+
+`뱅샐현황`의 snapshot 행에서 섹션 제목과 열 이름을 찾는다. 재무현황의 자산·부채 열을
+독립적으로 읽고, 병합된 항목명은 같은 열 묶음 안에서만 이어받는다. 상품과 금액이 모두 없는
+종류 표시 행은 건너뛴다. 상품에 금액이 없거나 필수 열을 해석할 수 없으면 실패한다.
+동일 상품명도 행별로 유지한다. 각 항목은 source, import_id, sheet, row_number 및 side로 추적한다.
+한 행의 자산과 부채는 side로 구분한다. 증권계좌 표기는 원문대로 두며 예수금으로 추론하지 않는다.
+
+재무현황의 개별 금액만 더해 총자산과 총부채를 구하고 총자산에서 총부채를 뺀다.
+합계 행은 수식이나 캐시 값이 0이어도 사용하지 않는다. 수식은 실행하지 않는다.
+투자현황은 종류·금융사(제공 시)·상품명·투자원금·평가금액·수익률을 별도로 반환한다.
+평가금액을 재무현황에 다시 더하지 않는다. 수익률은 저장된 수치 그대로이며 백분율로 변환하지 않는다.
+원본 raw_json의 숫자 토큰을 Python Decimal로 직접 읽고 결과는 십진 문자열로 기록한다.
+누락과 실제 0을 구분하며 기존 거래 원화 정수 규칙은 유지한다.
+
+발급 연월별 마지막 정상 자료가 대표값이다. 실패한 자료는 이력에 남기고 대표값에서 제외한다.
+같은 발급 초에 서로 다른 import가 있으면 충돌로 보류한다. 마지막 정상 후보 시각이 충돌하면
+해당 월에 다른 값을 대신 내지 않는다. 최신 요약도 같은 규칙을 쓴다. 후보가 없는 월을 0으로 채우지 않는다.
+
+### 로컬 CLI
+
+Phase 1의 Python 환경을 활성화하고 실행한다. 아래 ID와 발급 시각은 가상 예시다.
+asset-extract만 쓰기 명령이며 v53 DB에서 실행하면 v54를 적용한다.
+시각을 생략하면 기존 발급 이력을 유지하고 저장된 원본을 다시 추출한다.
+
+```sh
+npm run ledger -- imports
+npm run ledger -- asset-extract 7
+npm run ledger -- asset-extract 7 2026-02-01T00:00:00
+npm run ledger -- asset-history
+npm run ledger -- asset-detail 2026-02-01T00:00:00
+npm run ledger -- asset-investments 2026-02-01T00:00:00
+npm run ledger -- asset-latest
+npm run ledger -- asset-trend
+npm run ledger -- asset-issues
+```
+
+상세와 투자 조회는 시각 뒤에 import ID를 덧붙여 충돌 자료를 개별 확인할 수 있다.
+이력과 문제 목록의 review는 missing_issued_at(시각 미등록), issued_at_conflict(동시각 충돌),
+not_extracted(추출 미완료)로 구분한다. failed는 missing_finance(재무 항목 없음),
+invalid_header·missing_header·missing_sides(표 구조), invalid_amount(수치 누락·형식),
+missing_product_or_type(상품·종류), parser_unavailable(실행 환경) 등이다.
+기존 파일은 재수신 없이 import ID로 재처리할 수 있다. 상세 출력은 개인 금융정보이므로 공유하지 않는다.

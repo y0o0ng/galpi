@@ -8,11 +8,22 @@ const { addAccount, setEconomicType, addAlias, unmapped } = require('../lib/ledg
 const { candidate, compare, selectMonth, sources } = require('../lib/ledger/months');
 const { report } = require('../lib/ledger/match');
 const { classifyMonth } = require('../lib/ledger/classify');
+const assets = require('../lib/ledger/assets');
 const { history, retry } = require('../lib/ledger/mail/history');
 const { statistics } = require('../lib/ledger/statistics');
 
 function execute(db, command, args) {
   switch (command) {
+    case 'asset-extract': return assets.extract(db, args[0], args[1]);
+    case 'asset-history': return assets.history(db);
+    case 'asset-issues': return assets.history(db).filter(r => r.status !== 'ready');
+    case 'asset-detail': return assets.detail(db, ...args);
+    case 'asset-latest': return assets.latest(db);
+    case 'asset-trend': return assets.trend(db);
+    case 'asset-investments': {
+      const { items, ...summary } = assets.detail(db, ...args);
+      return { ...summary, items: items.filter(i => i.side === 'investment') };
+    }
     case 'mail-status': return db.prepare('SELECT * FROM ledger_mail_scans ORDER BY account_id, source').all();
     case 'mail-history': return history(db);
     case 'mail-retry': return retry(db, ...args);
@@ -41,7 +52,7 @@ function execute(db, command, args) {
 }
 
 function main([command, ...args]) {
-  const write = ['account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry'].includes(command);
+  const write = ['account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry', 'asset-extract'].includes(command);
   const db = new Database(resolveRuntimePaths().dbPath, { fileMustExist: true, readonly: !write });
   try {
     if (write) runDatabaseMigrations(db);

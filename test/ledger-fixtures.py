@@ -51,3 +51,20 @@ for currency, name in [(None, 'missing'), ('USD', 'foreign')]:
 with pyzipper.AESZipFile(root / 'statement.zip', 'w', encryption=pyzipper.WZ_AES) as archive:
     archive.setpassword(secret.encode())
     archive.write(root / 'bank.xlsx', '2025-01-01~2025-01-31.xlsx')
+
+sheet['H4'] = 'KRW'
+snapshot = book['뱅샐현황']
+snapshot.append(['3.재무현황'])
+snapshot.append(['자산', None, None, '부채'])
+snapshot.append(['항목', '상품명', '금액', '항목', '상품명', '금액'])
+snapshot.append(['예금', '예제', 0.1, '대출', '예제', 0])
+snapshot.append([None, '예제', 0.2])
+snapshot.append(['총자산', None, '=SUM(C5:C6)', '총부채', None, 0])
+snapshot.append(['5.투자현황'])
+snapshot.append(['투자상품종류', '금융사', '상품명', '투자원금', '평가금액', '수익률'])
+snapshot.append(['주식', '예제', '예제', 1, 2, 1])
+book.save(root / 'assets.xlsx')
+for name, period in [('assets', '2025-01-01~2025-01-31'), ('partial', '2025-01-01~2025-01-10')]:
+    with pyzipper.AESZipFile(root / f'{name}.zip', 'w', encryption=pyzipper.WZ_AES) as archive:
+        archive.setpassword(secret.encode())
+        archive.write(root / 'assets.xlsx', period + '.xlsx')

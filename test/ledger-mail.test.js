@@ -40,7 +40,7 @@ function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'galpi-inbox-'));
   const db = new Database(path.join(root, 'scratch.db'));
   t.after(() => { db.close(); fs.rmSync(root, { recursive: true, force: true }); });
-  for (const v of [50, 51, 52, 53]) migrations.find(m => m.version === v).up(db);
+  for (const v of [50, 51, 52, 53, 54]) migrations.find(m => m.version === v).up(db);
   const messages = [];
   let opens = 0;
   function add(source, bytes, time = receivedAt) {
@@ -125,6 +125,7 @@ test('encrypted statements, retries, duplicate delivery, single flight and resta
   await Promise.all([worker.tick(), worker.tick()]);
   assert.equal(f.opens(), 3);
   assert.deepEqual(sources(f.db, '2025-01').map(s => s.source), ['banksalad']);
+  assert.equal(require('../lib/ledger/assets').history(f.db)[0].reason, 'missing_finance');
   const failed = history(f.db).find(r => r.status === 'failed');
   assert.equal(failed.reason, 'password_or_format');
   assert.equal(history(f.db).filter(r => r.status === 'duplicate').length, 1);
@@ -289,4 +290,37 @@ test('an interrupted retry keeps the verified blocker even when absent from the 
     status: 'pending', import_id, authenticated, period_start, period_end, period_source,
   }) }).tick();
   assert.equal(sources(f.db, '2025-01')[0].import_id, candidate.import_id);
+});
+
+test('authenticated asset issues survive duplicate delivery, independent of transaction coverage', {
+  skip: python.status === 0 ? false : 'install lib/ledger/requirements.txt',
+}, async t => {
+  const f = fixture(t);
+  const file = name => path.join(f.root, name);
+  assert.equal(spawnSync('python3', [path.join(__dirname, 'ledger-fixtures.py'), f.root]).status, 0);
+  const options = { config: { ...config, file: file('keys.json') },
+    processSource: (...params) => processSource(...params, async () => true) };
+  const assets = require('../lib/ledger/assets');
+  const bytes = raw('banksalad', fs.readFileSync(file('assets.zip')));
+  f.add('banksalad', bytes);
+  f.add('banksalad', bytes);
+  await f.service(options).tick();
+  await f.service(options).tick();
+  assert.equal(assets.history(f.db).length, 1);
+  const first = assets.latest(f.db);
+  assert.equal(first.origin, 'mail');
+  assert.equal(first.issued_kst, '2026-12-22T01:02:03');
+  assert.equal(first.total_assets, '0.3');
+  assert.equal(first.total_liabilities, '0');
+  assert.equal(sources(f.db, '2025-01').length, 1);
+  f.add('banksalad', raw('banksalad', fs.readFileSync(file('partial.zip')), {
+    subject: titles.banksalad.replace('01:02:03', '01:02:04'),
+    file: names.banksalad.replace('01-31', '01-10'),
+  }));
+  await f.service(options).tick();
+  assert.equal(history(f.db)[0].reason, 'not_single_full_month');
+  assert.equal(assets.latest(f.db).issued_kst, '2026-12-22T01:02:04');
+  assert.equal(assets.history(f.db).length, 2);
+  assert.equal(assets.latest(f.db).import_id, first.import_id);
+  assert.equal(sources(f.db, '2025-01').length, 1);
 });
