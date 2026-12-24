@@ -7,7 +7,7 @@ const { migrations } = require('../lib/database-migrations');
 const { addAccount, addAlias } = require('../lib/ledger/accounts');
 const { saveImport } = require('../lib/ledger/store');
 const { selectMonth } = require('../lib/ledger/months');
-const { classifyMonth } = require('../lib/ledger/classify');
+const { classifyMonth, classifyThrough } = require('../lib/ledger/classify');
 const { statistics } = require('../lib/ledger/statistics');
 const { register, record, rule } = require('../lib/ledger/managed-assets');
 const { history, links, checks, monthly, combined, combinedTrend } = require('../lib/ledger/asset-balances');
@@ -217,4 +217,52 @@ test('ambiguous refund and debit transfer candidates cannot become automatic sav
     [jan + '-12', '등록', null, -3, '지출', 'B'], [jan + '-13', '등록', null, 3, '지출', 'B']]);
   assert.deepEqual(links(db, jan).map(l => l.reason), Array(3).fill('relation_conflict'));
   assert.equal(statistics(classifyMonth(db, jan)).total.savings, 0);
+});
+
+test('a future counterpart cannot turn a past savings deposit into a transfer', t => {
+  const { db, permit, select } = fixture(t);
+  const at = jan + '-10T10:00:10';
+  const cutoff = jan + '-10T10:00:20';
+  const later = jan + '-10T10:00:50';
+  permit('account', 'DEST');
+  select('A', [[at, '등록', 'DEST']]);
+  const incoming = [at, '입금', null, 17, '이체', 'B'];
+  select(null, [incoming]);
+  const before = links(db, cutoff);
+  assert.equal(before[0].reason, 'exact_rule');
+  select(null, [incoming, [later, '등록', null, -17, '이체', 'A', '저축']], jan, true);
+  assert.deepEqual(links(db, cutoff), before);
+  assert.equal(links(db, at)[0].match_status, 'toss_only');
+  assert.equal(links(db, later)[0].reason, 'relation_conflict');
+  const full = classifyMonth(db, jan);
+  assert.deepEqual(classifyThrough(db, jan, later).at(-1), full);
+  assert.deepEqual(full.rows.map(r => r.classification), ['transfer', 'transfer']);
+});
+
+test('only visible rows compete for minute matches, including the exact cutoff', t => {
+  const { db, select } = fixture(t);
+  const cutoff = jan + '-10T10:00:20';
+  const later = jan + '-10T10:00:50';
+  select('A', [[jan + '-10T10:00:10', '중복'], [jan + '-10T10:00:51', '선점']]);
+  select(null, [[cutoff, '중복'], [later, '중복'], [cutoff, '선점']]);
+  const past = classifyThrough(db, jan, cutoff).at(-1).rows;
+  assert.equal(past.length, 2);
+  const match = past.find(r => r.status === 'matched');
+  assert.equal(match?.stage, 'minute');
+  assert.equal(match.counterpart.row_number, 1);
+  assert.equal(past.find(r => r.primary.description === '선점').review_reason, 'inside_toss_period');
+  const full = classifyMonth(db, jan).rows;
+  assert.equal(full.find(r => r.status === 'toss_only').match_review_reason, 'minute_collision');
+  assert.equal(full.find(r => r.status === 'matched').primary.description, '선점');
+});
+
+test('a future expense label cannot supply a past refund candidate', t => {
+  const { db, select } = fixture(t);
+  const cutoff = jan + '-10T10:00:20';
+  const later = jan + '-10T10:00:50';
+  select('A', [[jan + '-10T10:00:10', '상점'], [cutoff, '상점', null, 17, '체크카드결제']]);
+  select(null, [[later, '상점']]);
+  const rowsAt = at => classifyThrough(db, jan, at).at(-1).rows;
+  assert.deepEqual(rowsAt(cutoff).map(r => r.reason), ['insufficient_evidence', 'positive_card']);
+  assert.deepEqual(rowsAt(later).map(r => r.classification), ['expense', 'refund']);
 });
