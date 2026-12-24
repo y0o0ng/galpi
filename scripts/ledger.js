@@ -41,6 +41,9 @@ function execute(db, command, args) {
     case 'account-inclusion': return db.prepare('SELECT id, name, included FROM ledger_accounts ORDER BY id').all();
     case 'account-exclude': return setIncluded(db, args[0], false);
     case 'account-include': return setIncluded(db, args[0], true);
+    case 'snapshot-absent': return snapshotLinks.confirmAbsence(db, ...args);
+    case 'snapshot-absences': return snapshotLinks.absences(db);
+    case 'snapshot-unconfirm': return snapshotLinks.revokeAbsence(db, ...args);
     case 'snapshot-links': return snapshotLinks.list(db);
     case 'snapshot-unlink': return snapshotLinks.remove(db, args[0]);
     case 'excluded': {
@@ -98,7 +101,7 @@ function execute(db, command, args) {
 
 function main([command, ...args]) {
   const write = inputs.has(command) || ['account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry',
-    'asset-extract', 'account-exclude', 'account-include', 'snapshot-unlink'].includes(command);
+    'asset-extract', 'account-exclude', 'account-include', 'snapshot-unlink', 'snapshot-absent', 'snapshot-unconfirm'].includes(command);
   const db = new Database(resolveRuntimePaths().dbPath, { fileMustExist: true, readonly: !write });
   try {
     if (write) runDatabaseMigrations(db);

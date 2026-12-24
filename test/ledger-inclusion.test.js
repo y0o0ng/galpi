@@ -56,7 +56,7 @@ test('v55 upgrade, aliases, Phase 2 review and matching survive exclusion and re
     ['B', -25, '지출', '09:02:00'], ['card', 25, '지출', '09:03:00']]);
   const raw = report(db, month);
   const before = classifyMonth(db, month);
-  assert.deepEqual(runDatabaseMigrations(db).applied.map(m => m.version), [56]);
+  assert.deepEqual(runDatabaseMigrations(db).applied.map(m => m.version), [56, 57]);
   assert.equal(db.prepare('SELECT sum(included) FROM ledger_accounts').pluck().get(), 4);
   assert.deepEqual(classifyMonth(db, month), before);
   assert.deepEqual(setIncluded(db, ids.B, false), setIncluded(db, ids.B, false));
@@ -196,7 +196,8 @@ test('CLI inclusion and private snapshot rule lifecycle on a v55 copy', async t 
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ledger-policy-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const { db, ids, select } = fixture(t);
-  select('banksalad', [['B', -11, '지출', '09:00:00']]);
+  const id = select('banksalad', [['B', -11, '지출', '09:00:00']]);
+  db.prepare("INSERT INTO ledger_asset_snapshots VALUES (?, '{}', NULL)").run(id);
   await db.backup(path.join(root, 'galpi.db'));
   const cli = (command, args = [], input = '') => {
     const result = spawnSync(process.execPath, [path.resolve(__dirname, '../scripts/ledger.js'), command, ...args], {
@@ -213,6 +214,12 @@ test('CLI inclusion and private snapshot rule lifecycle on a v55 copy', async t 
   assert.deepEqual(Object.keys(link), ['id']);
   assert.equal(cli('snapshot-links').length, 1);
   assert.equal(cli('snapshot-unlink', [link.id]).removed, 1);
+  const pair = [ids.B, id];
+  const confirmation = cli('snapshot-absent', pair);
+  assert.deepEqual(cli('snapshot-absent', pair), confirmation);
+  assert.deepEqual(cli('snapshot-absences'), [{ account_id: ids.B, import_id: id }]);
+  assert.equal(cli('snapshot-unconfirm', pair).removed, 1);
+  assert.deepEqual(cli('snapshot-absences'), []);
   assert.equal(cli('account-include', [ids.B]).included, 1);
   assert.equal(cli('excluded', [month]).excluded, 0);
 });
@@ -253,4 +260,44 @@ test('a later excluded transfer cannot affect an earlier cutoff, and excluded po
   setIncluded(db, ids.C, true);
   const restored = statistics(classifyMonth(db, month)).total;
   assert.deepEqual([restored.points_used, restored.points_earned], [7, 9]);
+});
+
+test('absence only resolves missing links and items for the confirmed account and import', t => {
+  const { db, ids } = fixture(t);
+  runDatabaseMigrations(db);
+  const raw = JSON.stringify({ total_assets: '5.01', total_liabilities: '0', net_assets: '5.01',
+    items: [{ side: 'asset', product: '가상상품', amount: '5.01' }] });
+  function snapshot(key, time) {
+    const { id } = saveImport(db, { source: 'banksalad', digest: key.repeat(64), account: null,
+      start: day, end: day, rows: [] });
+    db.prepare('INSERT INTO ledger_asset_snapshots VALUES (?,?,NULL)').run(id, raw);
+    db.prepare("INSERT INTO ledger_asset_issues VALUES (?,?,'manual')").run(id, time);
+    return id;
+  }
+  const later = day + 'T13:00:00';
+  const id = snapshot('a', issued);
+  snapshot('b', later);
+  const summary = (time = issued) => balances.combined(db, time);
+  setIncluded(db, ids.B, false);
+  assert.equal(summary().exclusion_review[0].reason, 'missing_link');
+  links.confirmAbsence(db, ids.B, id);
+  assert.equal(summary().status, 'confirmed');
+  assert.equal(summary().excluded_assets, '0');
+  assert.equal(summary().net_assets, '5.01');
+  assert.equal(summary(later).status, 'partial');
+  setIncluded(db, ids.C, false);
+  assert.deepEqual(summary().exclusion_review, [{ account_id: ids.C, reason: 'missing_link' }]);
+  setIncluded(db, ids.C, true);
+  const rule = { account_id: ids.B, side: 'asset', scope: 'one' };
+  links.register(db, { ...rule, product: '다른상품' });
+  assert.equal(summary().status, 'confirmed');
+  assert.equal(summary(later).exclusion_review[0].reason, 'missing_item');
+  const link = links.register(db, { ...rule, product: '가상상품' });
+  assert.equal(summary().status, 'partial');
+  assert.equal(summary().exclusion_review[0].reason, 'absence_conflict');
+  assert.equal(summary().excluded_assets, '0');
+  links.remove(db, link.id);
+  links.revokeAbsence(db, ids.B, id);
+  assert.equal(summary().exclusion_review[0].reason, 'missing_item');
+  assert.equal(db.prepare('SELECT result_json FROM ledger_asset_snapshots WHERE import_id=?').pluck().get(id), raw);
 });

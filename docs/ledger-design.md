@@ -435,3 +435,22 @@ node scripts/ledger.js snapshot-unlink 1
 
 excluded는 제외 건수와 경계 반대편 건수를 구분하고 사유와 출처 참조를 반환한다.
 동일 설정과 동일 연결 등록은 반복해도 중복되지 않는다. 범위 변경은 연결 해제 후 다시 등록한다.
+
+### 특정 발급 자료에서 자산·부채 항목 부재 확인
+
+v57의 ledger_snapshot_absences는 제외 계좌의 account_id와 추출된 스냅샷의 import_id를
+복합 기본 키로 사용한다. 해당 자료에 계좌의 자산과 부채가 모두 없음을 직접 확인한 경우에만
+등록한다. 같은 쌍의 반복 등록은 한 건으로 유지한다. 아래 예시의 첫 숫자는 계좌 ID,
+두 번째 숫자는 asset-history에서 확인한 가져오기 ID다.
+
+```sh
+node scripts/ledger.js snapshot-absent 2 17
+node scripts/ledger.js snapshot-absences
+node scripts/ledger.js snapshot-unconfirm 2 17
+```
+
+확인된 쌍만 missing_link와 missing_item을 해소하고 해당 계좌의 차감액을 0으로 둔다.
+다른 계좌나 다른 import_id에는 적용하지 않는다. 실제 연결 항목이 있으면 absence_conflict로
+차감을 보류한다. ambiguous_item과 missing_institution도 계속 검토 대상이다. 검토가 남으면
+통합 결과는 partial이고 확정 총자산과 순자산은 null이다. 확인 해제 즉시 기존 판단으로 돌아간다.
+계좌 재포함 중에는 확인을 적용하지 않는다. 원본 스냅샷과 거래는 수정하지 않는다.
