@@ -4,7 +4,7 @@ require('dotenv').config();
 const Database = require('better-sqlite3');
 const { resolveRuntimePaths } = require('../lib/runtime-paths');
 const { runDatabaseMigrations } = require('../lib/database-migrations');
-const { addAccount, setEconomicType, addAlias, unmapped } = require('../lib/ledger/accounts');
+const { addAccount, setIncluded, setEconomicType, addAlias, unmapped } = require('../lib/ledger/accounts');
 const { candidate, compare, selectMonth, sources } = require('../lib/ledger/months');
 const { report } = require('../lib/ledger/match');
 const { classifyMonth } = require('../lib/ledger/classify');
@@ -14,8 +14,11 @@ const { statistics } = require('../lib/ledger/statistics');
 
 const managed = require('../lib/ledger/managed-assets');
 const balances = require('../lib/ledger/asset-balances');
+const snapshotLinks = require('../lib/ledger/snapshot-links');
+const { reference } = require('../lib/ledger/relations');
 
 const inputs = new Map([
+  ['snapshot-link', snapshotLinks.register],
   ['managed-add', managed.register], ['managed-record', managed.record], ['managed-rule', managed.rule],
 ]);
 
@@ -35,6 +38,20 @@ function execute(db, command, args) {
     return db.transaction(() => inputs.get(command)(db, data)).immediate();
   }
   switch (command) {
+    case 'account-inclusion': return db.prepare('SELECT id, name, included FROM ledger_accounts ORDER BY id').all();
+    case 'account-exclude': return setIncluded(db, args[0], false);
+    case 'account-include': return setIncluded(db, args[0], true);
+    case 'snapshot-links': return snapshotLinks.list(db);
+    case 'snapshot-unlink': return snapshotLinks.remove(db, args[0]);
+    case 'excluded': {
+      const rows = classifyMonth(db, args[0]).rows.filter(r => r.classification === 'excluded'
+        || r.reason === 'excluded_counterparty');
+      return { excluded: rows.filter(r => r.classification === 'excluded').length,
+        counterparties: rows.filter(r => r.reason === 'excluded_counterparty').length,
+        rows: rows.map(r => ({ account_id: r.primary.account_id, reason: r.reason, status: r.status,
+          primary: reference(r), counterpart: r.counterpart, related: r.related,
+          counterparty_account_id: r.counterparty_account_id })) };
+    }
     case 'managed-list': return managed.assets(db);
     case 'managed-links': return balances.links(db, ...args);
     case 'managed-history': return balances.history(db, ...args);
@@ -80,7 +97,8 @@ function execute(db, command, args) {
 }
 
 function main([command, ...args]) {
-  const write = inputs.has(command) || ['account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry', 'asset-extract'].includes(command);
+  const write = inputs.has(command) || ['account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry',
+    'asset-extract', 'account-exclude', 'account-include', 'snapshot-unlink'].includes(command);
   const db = new Database(resolveRuntimePaths().dbPath, { fileMustExist: true, readonly: !write });
   try {
     if (write) runDatabaseMigrations(db);

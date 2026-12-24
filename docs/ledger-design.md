@@ -387,3 +387,51 @@ automatic은 자동 자산 요약, manual과 tracked는 확인된 금액의 소�
 검토 항목을 확인한다. 자동 자산 누락 또는 관리 자산의 미확인·검토 항목이 있으면 partial로
 표시하고 total_assets와 net_assets는 null로 둔다. known_assets와 known_net은 파악한 부분만의
 합계다. 자동 자산의 십진 문자열과 원화 정수는 소수 자릿수를 맞춘 정수 연산으로 합산한다.
+
+## Phase 5-2A 계좌별 집계 제외
+
+v56은 ledger_accounts.included를 0 또는 1로 제한하고 기존·신규 계좌에 기본값 1을 적용한다.
+계좌 ID의 현재 설정을 모든 별칭과 과거 조회에 적용한다. economic_type, 원본 행, 월별 정본,
+Phase 2 대조 상태와 참조는 그대로 둔다. 재포함하면 저장된 연결 규칙을 유지한 채 다시 계산한다.
+
+기존 시점 제한과 원본 대조를 거쳐 제외 계좌도 이체 관계 판정에 참여한다. 토스 상대 계좌번호와
+등록한 토스 계좌 별칭의 정확한 일치 또는 기존 상호 유일한 이체 근거로 경계를 확인한다.
+금액·시각만으로 연결하지 않으며 초 단위 충돌을 분 단위로 해소하지 않는다. 제외 쪽은
+excluded(excluded_account)로 표시하고 일반 검토와 모든 통계에서 뺀다. 양방향 모두 포함 쪽은
+unclassified(excluded_counterparty)로 남긴다. 상대 계좌 ID를 제공하고 상대 행까지 유일하게
+확인되면 related에 원본 참조를 남긴다. 두 종류 모두 이후 환불·자동 저축 후보에서 제외한다.
+수동 납입과 검산 기록은 유지한다.
+
+ledger_snapshot_links는 계좌 ID에 자산·부채 구분(side), 상품명(product), 선택 조건인
+기관(institution)과 종류(type)를 연결한다. 지정한 필드는 모두 정확히 일치해야 한다.
+scope는 반드시 지정한다. one은 한 행만 허용하고 all은 기관을 생략한 경우에도 조건에 맞는
+모든 행을 대상으로 한다. 같은 계좌의 규칙이 겹쳐도 행별로 한 번만 차감한다. 제외 계좌의
+연결 누락, 대상 없음, 단건 식별 모호, 요구한 기관 정보 누락, 계좌 간 연결 충돌은
+exclusion_review에 남기고 통합 결과를 partial로 표시한다. 이때 확정 총자산과 순자산은 null이다.
+
+asset-combined와 asset-combined-trend는 원본 automatic과 별도로 excluded_assets,
+excluded_liabilities, included_automatic을 제공한다. 집계 대상 자동 자산에서 제외 부채만큼
+순자산을 복원하고 수동·거래 추적 자산을 합친다. 발급 시점과 십진 문자열 정밀도를 유지하며
+투자 상세를 다시 더하지 않는다. 원본 result_json과 기존 자산 상세 조회는 바꾸지 않는다.
+
+### 로컬 CLI
+
+아래 숫자는 예시 계좌 ID와 연결 ID다. snapshot-link는 managed-rule과 같은 표준입력을 사용한다.
+저장소 밖의 권한이 제한된 파일에 예시 JSON을 작성한다. 조회 결과에도 상품명이 포함될 수 있다.
+
+```json
+{"account_id":2,"side":"asset","product":"예시 상품","scope":"all"}
+```
+
+```sh
+node scripts/ledger.js account-inclusion
+node scripts/ledger.js snapshot-link < "$HOME/.config/galpi/snapshot-link.json"
+node scripts/ledger.js snapshot-links
+node scripts/ledger.js account-exclude 2
+node scripts/ledger.js excluded 2026-01
+node scripts/ledger.js account-include 2
+node scripts/ledger.js snapshot-unlink 1
+```
+
+excluded는 제외 건수와 경계 반대편 건수를 구분하고 사유와 출처 참조를 반환한다.
+동일 설정과 동일 연결 등록은 반복해도 중복되지 않는다. 범위 변경은 연결 해제 후 다시 등록한다.
