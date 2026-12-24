@@ -594,3 +594,13 @@ review의 items는 주거래당 한 건으로 여러 사유와 후보를 모은�
 경로 규칙을 사용할 때는 review, decisions, classify, stats, payments에 같은
 `--routes-stdin` 배열을 전달한다. transaction, decision-classify, decision-link는 표준입력 JSON의
 routes에 같은 배열을 넣는다. 경로 규칙 자체는 판정에 저장하지 않는다.
+
+### 검토 사유별 해결
+
+수동 분류나 간편결제 확정은 해당 거래의 단순 미분류와 허용된 미매핑 분류 검토만 해소한다.
+결제 연결 보류는 결제가 확정될 때 해소한다. 원본 대조 충돌(match_review_reason 및 unmapped
+이외의 Phase 2 검토 사유), 관리 자산 납입 후보의 review는 각각 독립적으로 남긴다.
+relation_candidates가 있으면 최종 분류 사유가 바뀌어도 relation_collision과 후보 원본 참조를
+유지한다. 여러 사유는 한 거래에 모으며 판정 해제 시 자동 판정 기준으로 다시 계산한다.
+확정된 간편결제 보조 행과 제외 거래는 일반 목록에서 빼고 판정 실패는 decision_reviews에 유지한다.
+검토함 사유의 표시 여부는 거래 통계와 관리 자산 원금에 영향을 주지 않는다.

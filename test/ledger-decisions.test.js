@@ -275,3 +275,64 @@ test('money, wallet and unknown accounts hold points until economic type is conf
   assert.equal(f.read().decisions[0].status, 'applied');
   assert.equal(statistics(f.read()).total.points_used, 0);
 });
+
+test('manual payment resolves only the auxiliary and keeps the matched debit refund collision', t => {
+  const refund = { ...card, amount: 120, occurred_kst: day + 'T12:00:00' };
+  const f = fixture(t, [card, refund, refund], [bank, label]);
+  const before = f.read();
+  const original = inbox(before);
+  const target = f.ref('toss');
+  const debitItem = detail(before, target);
+  assert.deepEqual(debitItem.reasons, ['relation_collision']);
+  const decision = f.link(2);
+  assert.equal(decision.status, 'applied');
+  const after = f.read();
+  const items = inbox(after).items;
+  assert.deepEqual(items.map(reference), original.items.filter(r => r.primary.source !== 'banksalad').map(reference));
+  const kept = detail(after, target);
+  assert.deepEqual(kept.reasons, debitItem.reasons);
+  assert.deepEqual(kept.relation_candidates, debitItem.relation_candidates);
+  assert.deepEqual(kept.counterpart, debitItem.counterpart);
+  assert.deepEqual(statistics(after).total, statistics(before).total);
+  assert.equal(statistics(after).review.count, 0);
+  cancel(f.db, decision);
+  assert.deepEqual(inbox(f.read()), original);
+});
+
+test('manual expense keeps relation references even after the automatic reason is overwritten', t => {
+  const move = { ...bank, transaction_type: '이체', category: '내계좌이체' };
+  const incoming = { ...move, payment_method: 'B', amount: 120 };
+  const f = fixture(t, [card], [move, incoming, incoming]);
+  const before = detail(f.read(), f.ref('toss'));
+  f.classify('expense');
+  const kept = inbox(f.read()).items.filter(r => r.primary.source === 'toss');
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].reason, 'manual_classification');
+  assert.ok(kept[0].reasons.includes('relation_collision'));
+  assert.deepEqual(kept[0].candidates, before.candidates);
+});
+
+test('both sides of Phase 2 collisions remain in review after manual classification', t => {
+  const f = fixture(t, [debit], [bank, bank]);
+  f.classify('expense');
+  f.classify('expense', { target: f.ref('banksalad') });
+  const { items } = inbox(f.read());
+  assert.equal(items.length, 3);
+  assert.equal(items.filter(r => r.manual && r.reasons.includes('second_collision')).length, 2);
+  assert.equal(items.find(r => r.primary.source === 'toss').candidates.length, 2);
+});
+
+test('manual classification preserves independent savings review and managed principal', t => {
+  const f = fixture(t, [card]);
+  for (const name of ['가상1', '가상2']) {
+    const { id } = managed.register(f.db, { name, mode: 'transaction_tracked' });
+    managed.rule(f.db, { asset_id: id, field: 'description', value: card.description, unique: true });
+  }
+  const before = f.read();
+  const principal = balances.history(f.db, 1, month);
+  f.classify('expense', { category: '검증' });
+  const after = f.read();
+  assert.deepEqual(inbox(after).items.map(r => r.reasons), [['rule_conflict']]);
+  assert.deepEqual(statistics(after), statistics(before));
+  assert.deepEqual(balances.history(f.db, 1, month), principal);
+});
