@@ -240,3 +240,38 @@ test('review keeps every conflicting relation reference without duplicating the 
   assert.equal(refund.reason, 'refund_collision');
   assert.deepEqual(refund.candidates.map(r => r.row_number), [1, 2]);
 });
+
+test('points spending and earning cannot become cash expenses or income', t => {
+  const f = fixture(t, [debit, credit]);
+  setEconomicType(f.db, f.ids.A, 'points');
+  const before = statistics(f.read());
+  f.classify('expense');
+  f.classify('income', { target: f.ref('toss', 2) });
+  const result = f.read();
+  assert.deepEqual(inbox(result).decision_reviews.map(d => d.reason),
+    ['economic_type_conflict', 'economic_type_conflict']);
+  assert.deepEqual(statistics(result), before);
+  assert.equal(before.total.points_used, 120);
+  assert.equal(before.total.points_earned, 120);
+});
+
+test('money, wallet and unknown accounts hold points until economic type is confirmed', t => {
+  const f = fixture(t, [card]);
+  const decision = f.classify('points');
+  for (const type of ['money', 'wallet', 'unknown']) {
+    setEconomicType(f.db, f.ids.A, type);
+    const result = f.read();
+    assert.equal(result.decisions[0].reason, 'economic_type_conflict');
+    assert.equal(statistics(result).total.points_used, 0);
+    assert.equal(statistics(result).total.gross_expense, type === 'unknown' ? 0 : 120);
+  }
+  setEconomicType(f.db, f.ids.A, 'points');
+  const result = f.read();
+  assert.equal(result.decisions[0].status, 'applied');
+  assert.equal(result.rows[0].manual.id, decision.id);
+  assert.equal(statistics(result).total.points_used, 120);
+  assert.equal(history(f.db, month).length, 1);
+  f.classify('excluded', { id: decision.id });
+  assert.equal(f.read().decisions[0].status, 'applied');
+  assert.equal(statistics(f.read()).total.points_used, 0);
+});
