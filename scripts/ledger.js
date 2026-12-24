@@ -12,8 +12,36 @@ const assets = require('../lib/ledger/assets');
 const { history, retry } = require('../lib/ledger/mail/history');
 const { statistics } = require('../lib/ledger/statistics');
 
+const managed = require('../lib/ledger/managed-assets');
+const balances = require('../lib/ledger/asset-balances');
+
+const inputs = new Map([
+  ['managed-add', managed.register], ['managed-record', managed.record], ['managed-rule', managed.rule],
+]);
+
+function input() {
+  if (process.stdin.isTTY) throw new Error('보호된 파일이나 파이프로 JSON을 전달해 줘.');
+  try {
+    return JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+  } catch {
+    throw new Error('JSON 입력 형식을 확인해 줘.');
+  }
+}
+
 function execute(db, command, args) {
+  if (inputs.has(command)) {
+    if (args.length) throw new Error('등록 정보는 표준입력으로만 받아.');
+    const data = input();
+    return db.transaction(() => inputs.get(command)(db, data)).immediate();
+  }
   switch (command) {
+    case 'managed-list': return managed.assets(db);
+    case 'managed-links': return balances.links(db, ...args);
+    case 'managed-history': return balances.history(db, ...args);
+    case 'managed-months': return balances.monthly(db, ...args);
+    case 'managed-checks': return balances.checks(db, ...args);
+    case 'asset-combined': return balances.combined(db, ...args);
+    case 'asset-combined-trend': return balances.combinedTrend(db, ...args);
     case 'asset-extract': return assets.extract(db, args[0], args[1]);
     case 'asset-history': return assets.history(db);
     case 'asset-issues': return assets.history(db).filter(r => r.status !== 'ready');
@@ -52,7 +80,7 @@ function execute(db, command, args) {
 }
 
 function main([command, ...args]) {
-  const write = ['account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry', 'asset-extract'].includes(command);
+  const write = inputs.has(command) || ['account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry', 'asset-extract'].includes(command);
   const db = new Database(resolveRuntimePaths().dbPath, { fileMustExist: true, readonly: !write });
   try {
     if (write) runDatabaseMigrations(db);

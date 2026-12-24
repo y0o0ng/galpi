@@ -304,3 +304,86 @@ not_extracted(추출 미완료)로 구분한다. failed는 missing_finance(재�
 invalid_header·missing_header·missing_sides(표 구조), invalid_amount(수치 누락·형식),
 missing_product_or_type(상품·종류), parser_unavailable(실행 환경) 등이다.
 기존 파일은 재수신 없이 import ID로 재처리할 수 있다. 상세 출력은 개인 금융정보이므로 공유하지 않는다.
+
+## Phase 5-2 — 수동 자산과 거래 추적 자산 (v55)
+
+기준 커밋은 `9ee296d`다. 뱅크샐러드 재무현황에 포함되지 않는 자산만 등록한다.
+같은 상품이 자동 조회에도 잡히는지는 사용자가 확인한다. 이름으로 상품을 병합하거나 제외하지 않는다.
+
+### 저장과 시간
+
+- `ledger_managed_assets`는 고유 ID, 중복되지 않는 이름, 관리 방식을 저장한다.
+- `ledger_asset_records`는 자산별 잔액 관측(balance), 납입(deposit), 인출(withdrawal),
+  확인 원금(check)을 기록한다. 자산·종류·시점·key가 같으면 같은 기록이다. 금액까지 같으면
+  기존 ID를 돌려주고, 다르면 덮어쓰지 않고 거절한다. 같은 시점의 별개 납입이나 인출은
+  각자 고정된 key를 사용한다. 잔액과 검산은 시점당 하나다.
+- `ledger_asset_rules`는 자산·근거 종류·값 조합을 한 번만 저장한다. 자동 연결은
+  현재 정본의 읽기 전용 계산 결과다. 원본 거래와 기존 자산 스냅샷은 수정하지 않는다.
+- 시점은 KST `YYYY-MM`, `YYYY-MM-DD`, `YYYY-MM-DDTHH:mm:ss` 중 아는 정밀도로 입력한다.
+  월 조회는 그 월 전체, 날짜 조회는 그 날 전체를 포함한다. 월 단위 기록은 월말에 반영한다.
+  월중 조회에서 그 달의 월 단위 기록은 uncertain_time으로 표시하고 확정액에서 제외한다.
+  일 단위 기록과 시각 조회에도 같은 원칙을 적용한다. 날짜나 시각을 만들어 저장하지 않는다.
+- 금액은 원 단위 안전 정수다. 납입과 인출은 양수로 입력하고 인출만 차감한다.
+  manual_balance는 조회 시점까지의 마지막 유효 관측을 사용한다. 첫 관측 전에는 null이다.
+  transaction_tracked는 직접 납입과 확정 자동 납입에서 직접 인출을 뺀 누계다.
+  이자는 null로 남긴다. 검산은 계산 원금에서 확인 원금을 뺀 차이를 보여준다.
+  확인 원금은 잔액을 변경하지 않으며 불일치해도 보정 거래를 만들지 않는다.
+
+### 연결 및 분류
+
+1. 정본을 다시 읽어 Phase 2 primary 출금만 한 번 평가한다. 수취 계좌 또는 사용자가
+   고유하다고 확인한 적요가 문자열 전체로 일치해야 한다. 적요는 matched의 상대 원본도
+   확인한다. 출금 은행, 금액, 주기, 부분 문자열은 연결 근거가 아니다. 수취 계좌가 있고
+   대상의 등록 계좌 중 어느 것과도 일치하지 않으면 account_mismatch로 보류한다.
+2. 대상 충돌(rule_conflict), Phase 2 review·대조 충돌, 미확인·포인트 계좌,
+   기존 이체·충전·환불 연결이나 후보 충돌(relation_conflict)은 확정하지 않는다.
+   unverified도 명확한 근거가 있으면 연결한다. 같은 자산에 금액이 같고 시점이 겹치는
+   수동 납입이 있으면 수동 기록만 사용하고 자동 후보는 manual_overlap으로 남긴다.
+   시점은 두 기록이 공통으로 아는 정밀도까지 비교한다. 자동 인출·반환 추론은 없다.
+3. 기존 관계 판정 후 확정한 납입은 savings로 표시한다. 후속 월의 환불 원거래 후보에서
+   빠진다. stats의 savings는 해당 월 정본에서 연결한 출금액만 더한다. 수입·지출·이체와
+   중복 합산하지 않는다. 수동 납입까지 포함한 자산별 납입액은 managed-months의 deposits다.
+   보류된 연결은 기존 거래 판정을 유지한다. 규칙 등록과 정본 교체는 과거 조회에도 적용된다.
+4. 연결 결과에 primary, counterpart 및 증거별 source·import_id·sheet·row_number,
+   규칙 ID, 대상 자산 ID, 기존 분류와 판정 사유, 검토 사유를 제공한다.
+   classify에서 원래 부호와 금액, 보조 분류도 확인할 수 있다.
+
+### 조회와 CLI
+
+쓰기 명령은 JSON 객체 하나를 표준입력으로 받는다. 저장소 밖의 사용자 전용 디렉터리에서
+권한 600 파일을 편집하거나 안전한 파이프를 사용한다. 실제 값을 명령행이나 셸 기록에
+남기지 않는다. 쓰기 성공 시 ID만 반환한다. 조회 결과에는 금융정보가 있으므로 공유 로그로 보내지 않는다.
+아래는 모두 가상 예시다. 첫 쓰기에서 v55를 적용한다.
+
+| 명령 | 입력 객체 예시 |
+| --- | --- |
+| managed-add | `{"name":"예시 저축","mode":"transaction_tracked"}` |
+| managed-add | `{"name":"별도 잔액","mode":"manual_balance"}` |
+| managed-record | `{"asset_id":1,"kind":"deposit","at":"2031-01","amount":120,"key":"A"}` |
+| managed-record | `{"asset_id":1,"kind":"withdrawal","at":"2031-02-05","amount":10}` |
+| managed-record | `{"asset_id":1,"kind":"check","at":"2031-02","amount":110}` |
+| managed-record | `{"asset_id":2,"kind":"balance","at":"2031-01-03T09:00:00","amount":0}` |
+| managed-rule | `{"asset_id":1,"field":"account","value":"TEST-DEST"}` |
+| managed-rule | `{"asset_id":1,"field":"description","value":"가상전용적요","unique":true}` |
+
+```sh
+npm run ledger -- managed-add < "$HOME/.config/galpi/asset.json"
+npm run ledger -- managed-record < "$HOME/.config/galpi/record.json"
+npm run ledger -- managed-rule < "$HOME/.config/galpi/rule.json"
+npm run ledger -- managed-list
+npm run ledger -- managed-links 2031-02
+npm run ledger -- managed-history 1 2031-02
+npm run ledger -- managed-checks 1
+npm run ledger -- managed-months 1 2031-01 2031-02
+npm run ledger -- asset-combined 2031-02-10T10:00:00
+npm run ledger -- asset-combined-trend 2031-01 2031-02
+```
+
+managed-links와 managed-history는 지정 시점까지 누적 조회한다. managed-checks는 검산별
+match, mismatch, partial을 구분한다. managed-months는 자동 자산 발급 여부와 무관한 월말 추이다.
+asset-combined는 지정한 발급 시각, asset-combined-trend는 Phase 5-1 월별 대표 발급 시각을 쓴다.
+자동 자산이 없거나 충돌하면 해당 월의 수동·추적 자산만 월말 기준으로 제공한다.
+automatic은 자동 자산 요약, manual과 tracked는 확인된 금액의 소계다. items에서 개별 기준 시점과
+검토 항목을 확인한다. 자동 자산 누락 또는 관리 자산의 미확인·검토 항목이 있으면 partial로
+표시하고 total_assets와 net_assets는 null로 둔다. known_assets와 known_net은 파악한 부분만의
+합계다. 자동 자산의 십진 문자열과 원화 정수는 소수 자릿수를 맞춘 정수 연산으로 합산한다.

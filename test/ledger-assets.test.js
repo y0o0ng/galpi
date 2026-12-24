@@ -41,7 +41,9 @@ test('v53 imports stay intact, issuance is explicit and balance sheet amounts ar
   const id = add(db, 'a');
   const raw = () => db.prepare('SELECT * FROM ledger_source_rows').all();
   const before = raw();
-  assert.deepEqual(runDatabaseMigrations(db).applied, [{ version: 54, name: 'ledger_asset_snapshots' }]);
+  assert.deepEqual(runDatabaseMigrations(db).applied, [
+    { version: 54, name: 'ledger_asset_snapshots' }, { version: 55, name: 'ledger_managed_assets' },
+  ]);
   assert.equal(history(db)[0].reason, 'missing_issued_at');
   assert.equal(extract(db, id).reason, 'missing_issued_at');
   assert.equal(latest(db), null);
