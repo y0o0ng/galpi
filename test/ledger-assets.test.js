@@ -45,6 +45,7 @@ test('v53 imports stay intact, issuance is explicit and balance sheet amounts ar
     { version: 54, name: 'ledger_asset_snapshots' }, { version: 55, name: 'ledger_managed_assets' },
     { version: 56, name: 'ledger_account_inclusion' },
     { version: 57, name: 'ledger_snapshot_absences' },
+    { version: 58, name: 'ledger_decisions' },
   ]);
   assert.equal(history(db)[0].reason, 'missing_issued_at');
   assert.equal(extract(db, id).reason, 'missing_issued_at');

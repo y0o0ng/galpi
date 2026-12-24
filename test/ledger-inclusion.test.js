@@ -56,7 +56,7 @@ test('v55 upgrade, aliases, Phase 2 review and matching survive exclusion and re
     ['B', -25, '지출', '09:02:00'], ['card', 25, '지출', '09:03:00']]);
   const raw = report(db, month);
   const before = classifyMonth(db, month);
-  assert.deepEqual(runDatabaseMigrations(db).applied.map(m => m.version), [56, 57]);
+  assert.deepEqual(runDatabaseMigrations(db).applied.map(m => m.version), [56, 57, 58]);
   assert.equal(db.prepare('SELECT sum(included) FROM ledger_accounts').pluck().get(), 4);
   assert.deepEqual(classifyMonth(db, month), before);
   assert.deepEqual(setIncluded(db, ids.B, false), setIncluded(db, ids.B, false));

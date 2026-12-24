@@ -510,3 +510,87 @@ payments는 confirmed와 held 건수, 이미 소비에 포함돼 추가하지 �
 새로 확정한 소비(new_expense)를 원 단위로 제공한다. payments 배열에서 개별 행과 후보의
 원본 참조, 대조 상태, 단계, 보류 사유를 확인한다. multiple_sources와 shared_source는 각각
 복수 원본과 원본 공유를 뜻한다. 후보별 blocked에는 기존 매칭이나 관계 충돌 등 개별 제한이 남는다.
+
+## Phase 5-3 수동 판정과 검토함 (v58)
+
+### 저장과 적용 순서
+
+ledger_decisions는 (id, revision)을 기본 키로 사용하는 추가 전용 이력이다. id는 판정 ID이며
+영구 거래 ID가 아니다. 최초 create, 변경 change, 해제 cancel마다 시각(recorded_at, Unix 초)을
+기록한다. 월과 판정 종류, 대상과 상대의 원본 참조·식별 정보, 분류, 선택 카테고리, 메모를 보존한다.
+최초 시각은 created_at, 최신 시각은 recorded_at이다. 직전 판정 요약은 previous에 있다.
+같은 ID의 마지막 이력만 평가하고 cancel은 적용하지 않는다. 같은 입력의 반복 등록과 반복 해제는
+새 이력을 만들지 않는다. 쓰기는 즉시 쓰기 트랜잭션 안에서 양쪽의 사용 여부를 검사한다.
+
+정본·cutoff → Phase 2 대조 → 자동 분류와 이체·충전·환불·저축·계좌 제외 → 자동 간편결제
+→ 수동 판정의 양쪽 복원 및 충돌 검사 → 유효 판정 적용 → 통계·검토함 순이다.
+수동 적용 전에 모든 판정의 원본 점유를 확인한다. 같은 원본으로 복원되는 여러 판정은 모두
+decision_collision으로 보류한다. 수동 분류로 새로운 자동 관계를 만들지 않는다.
+적용된 행의 automatic에 자동 분류·사유·간편결제 정보를, manual에 판정과 이전 값·상대 참조를
+담는다. classification과 reason이 최종값이다. 원본 status, counterpart, auxiliary 및 원본 분류는
+유지한다. 수동 해결한 review는 일반 검토 집계에서 빼며 뱅크샐러드 단독 행의 기여는 unverified에 둔다.
+
+- income, refund는 양수, expense, savings는 음수만 허용한다. transfer, charge, points는
+  양방향을 허용한다. 0원은 excluded만 지정할 수 있다. 소비 카테고리는 expense에서만 받는다.
+  단일 이체·충전은 상대 행을 만들지 않고 기존 통계대로 출금만 합산한다. 수동 savings는
+  저축 통계에만 들어가며 관리 자산 납입 연결이나 검산 원금을 만들지 않는다.
+- 제외 계좌, 확정 자동 간편결제, 기존 관계와 모순되는 분류, 관리 자산 납입과 충돌하는 분류는
+  적용하지 않고 판정을 review로 돌려준다. 계좌 자체의 재포함은 account-include로만 처리한다.
+  미매핑 일반 간편결제는 개별 제외 또는 실제 출금 연결로 처리하며 단독 소비로 확정하지 않는다.
+- 수동 연결은 같은 달의 일반 간편결제 보조 행과 포함된 money 계좌의 실제 출금 주거래 한 쌍이다.
+  양쪽 모두 동일한 음수 원화여야 한다. 토스의 NULL 통화는 원화 전용 계약을 따른다. 거래명이나
+  시각은 다를 수 있다. 기존 matched의 counterpart는 그대로 유지하며 보조 행은 payment.stage가
+  manual인 연결로만 표시한다. 출금 한 건만 지출로 합산한다. 보조 행이나 출금을 다시 사용할 수 없다.
+
+### 정본 교체와 재검토
+
+target과 partner는 각각 ref(source, import_id, sheet, row_number), fields, account_id,
+unique를 저장한다. 현재 정본의 동일 원본 참조를 우선한다. Phase 2의 보조 행으로 바뀐 원본을
+별도 주거래처럼 집계하지 않는다. 참조가 사라지면 아래 필드를 모두 정확히 비교한다.
+
+- source, 원본 범위 scope(토스 발급 대상 계좌 또는 뱅크샐러드 payment_method)
+- occurred_kst 전체 문자열과 정밀도, 부호 있는 amount, 원본 currency
+- description, transaction_type, counterparty_account, institution, balance
+
+공백·대소문자 정규화 없이 NULL과 빈 문자열, 날짜와 시각을 구분한다. 분류·메모와 행 번호는
+재식별에 사용하지 않는다. 원래 자료와 현재 자료 양쪽에서 한 건이어야 하고 매핑된 계좌 ID도
+같아야 한다. 한쪽만 복원된 연결은 적용하지 않는다. ambiguous_original, ambiguous_current,
+missing_or_changed, account_changed 등은 삭제 없이 재검토한다. 유효 여부는 조회할 때마다
+다시 계산한다. 자동 결제 경로가 바뀌면 동일한 입력 규칙으로 재평가한다.
+
+### 로컬 CLI
+
+아래는 가상 예시다. review와 classify에서 현재 주거래의 참조를 확인한다. 입력 파일은 저장소
+밖의 소유자 전용 위치에 둔다. 결과에는 원본 식별 정보와 메모가 있으므로 로컬에서만 확인한다.
+
+```sh
+node scripts/ledger.js review 2032-04
+node scripts/ledger.js transaction < "$HOME/.config/galpi/transaction.json"
+node scripts/ledger.js decision-classify < "$HOME/.config/galpi/classify.json"
+node scripts/ledger.js decision-link < "$HOME/.config/galpi/link.json"
+node scripts/ledger.js decisions 2032-04
+node scripts/ledger.js decision-history 2032-04
+node scripts/ledger.js decision-cancel < "$HOME/.config/galpi/cancel.json"
+```
+
+transaction은 month와 target, decision-classify는 추가로 classification을 받는다.
+
+```json
+{"month":"2032-04","target":{"source":"toss","import_id":1,"sheet":"가상","row_number":3},"classification":"expense","category":"식비","note":"확인"}
+```
+
+decision-link의 target은 간편결제, partner는 실제 출금이다.
+
+```json
+{"month":"2032-04","target":{"source":"banksalad","import_id":2,"sheet":"가상","row_number":5},"partner":{"source":"toss","import_id":1,"sheet":"가상","row_number":3}}
+```
+
+변경은 같은 대상의 등록 입력에 기존 판정 id를 추가해 전체 값을 다시 제출한다. 해제 입력은
+`{"id":1}`이다. 대상 자체를 바꾸려면 해제 후 등록한다. decisions는 현재 판정별 status,
+reason, 현재 양쪽 참조와 restored를, decision-history는 해제를 포함한 모든 버전을 제공한다.
+review의 items는 주거래당 한 건으로 여러 사유와 후보를 모은다. decision_reviews는 원본이 사라진
+판정까지 포함한 별도 재검토 목록이다. 계좌 제외 행과 확정 간편결제 보조 행은 items에서 뺀다.
+
+경로 규칙을 사용할 때는 review, decisions, classify, stats, payments에 같은
+`--routes-stdin` 배열을 전달한다. transaction, decision-classify, decision-link는 표준입력 JSON의
+routes에 같은 배열을 넣는다. 경로 규칙 자체는 판정에 저장하지 않는다.

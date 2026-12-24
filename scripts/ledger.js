@@ -17,7 +17,13 @@ const balances = require('../lib/ledger/asset-balances');
 const snapshotLinks = require('../lib/ledger/snapshot-links');
 const { reference } = require('../lib/ledger/relations');
 
+const decisions = require('../lib/ledger/decisions');
+const review = require('../lib/ledger/review');
+
 const inputs = new Map([
+  ['decision-classify', (db, data) => decisions.save(db, 'classify', data, classifyMonth)],
+  ['decision-link', (db, data) => decisions.save(db, 'link', data, classifyMonth)],
+  ['decision-cancel', decisions.cancel],
   ['snapshot-link', snapshotLinks.register],
   ['managed-add', managed.register], ['managed-record', managed.record], ['managed-rule', managed.rule],
 ]);
@@ -76,12 +82,22 @@ function execute(db, command, args) {
     case 'mail-history': return history(db);
     case 'mail-retry': return retry(db, ...args);
     case 'economic-type': return setEconomicType(db, ...args);
+    case 'transaction': {
+      if (args.length) throw new Error('거래 참조는 표준입력으로만 받아.');
+      const { month, target, routes } = input();
+      return review.detail(classifyMonth(db, month, routes), target);
+    }
+    case 'decision-history': return decisions.history(db, args[0]);
+    case 'decisions':
+    case 'review':
     case 'classify':
     case 'stats':
     case 'payments': {
       const [month, option] = args;
       if (args.length > 2 || (option !== undefined && option !== '--routes-stdin')) throw new Error('월과 경로 입력 옵션을 확인해 줘.');
       const result = classifyMonth(db, month, option ? input() : []);
+      if (command === 'decisions') return result.decisions || [];
+      if (command === 'review') return review.inbox(result);
       if (command === 'payments') return require('../lib/ledger/payments').diagnostics(result);
       return command === 'stats' ? statistics(result) : result;
     }
