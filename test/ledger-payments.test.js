@@ -175,3 +175,51 @@ test('a future source cannot reserve the cutoff pair, and removal restores the o
   assert.equal(diagnostics(read()).confirmed, 1);
   assert.equal(statistics(read()).total.gross_expense, 12000);
 });
+
+const positive = { ...label, amount: 12000, transaction_type: '취소' };
+
+test('simultaneous refund hint blocks promotion without reversing an existing expense', t => {
+  for (const source of [debit, card]) {
+    const { read } = fixture(t, [source], [label, positive]);
+    const result = read();
+    const [purchase, cancellation] = diagnostics(result).payments;
+    assert.equal(purchase.reason, 'refund_candidate');
+    assert.deepEqual(purchase.refund_candidates, [cancellation.reference]);
+    assert.equal(purchase.candidates.length, 1);
+    assert.equal(statistics(result).total.gross_expense, source === card ? 12000 : 0);
+    assert.equal(statistics(result).total.refund, 0);
+    assert.equal(statistics(result).review.count, 2);
+  }
+});
+
+test('all prior purchases retain all cross-month positive references only through the cutoff', t => {
+  const later = day + 'T11:00:00';
+  const { db, select } = fixture(t, [debit, { ...debit, occurred_kst: later }],
+    [label, { ...label, occurred_kst: later }]);
+  const next = '2031-02';
+  const at = next + '-01T10:00:10';
+  const first = { ...positive, occurred_kst: at, description: '  가상   매장 ' };
+  const through = cutoff => diagnostics(classifyThrough(db, next, cutoff, routes)[0]);
+  const before = through(next + '-01T10:00:09');
+  assert.equal(before.confirmed, 2);
+  select('banksalad', [first, { ...first, occurred_kst: next + '-01T10:00:11' }], false, next);
+  assert.deepEqual(through(next + '-01T10:00:09'), before);
+  for (const purchase of through(at).payments) {
+    assert.equal(purchase.reason, 'refund_candidate');
+    assert.equal(purchase.refund_candidates.length, 1);
+  }
+  const [jan, feb] = classifyThrough(db, next, undefined, routes);
+  const refs = diagnostics(feb).payments.map(p => p.reference);
+  assert.equal(refs.length, 2);
+  for (const p of diagnostics(jan).payments) assert.deepEqual(p.refund_candidates, refs);
+  assert.equal(statistics(jan).total.gross_expense, 0);
+});
+
+test('earlier or unrelated positives do not block a purchase; shared minute precision does', t => {
+  const { info } = fixture(t, [debit], [label, { ...positive, payment_method: naver },
+    { ...positive, description: '가상 매장 2' }, { ...positive, amount: 11999 },
+    { ...positive, occurred_kst: day + 'T10:00:09' }]);
+  assert.equal(info().status, 'confirmed');
+  const minute = fixture(t, [debit], [label, { ...positive, occurred_kst: day + 'T10:00' }]);
+  assert.equal(minute.info().reason, 'refund_candidate');
+});
