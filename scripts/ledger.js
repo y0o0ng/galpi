@@ -76,8 +76,15 @@ function execute(db, command, args) {
     case 'mail-history': return history(db);
     case 'mail-retry': return retry(db, ...args);
     case 'economic-type': return setEconomicType(db, ...args);
-    case 'classify': return classifyMonth(db, ...args);
-    case 'stats': return statistics(classifyMonth(db, ...args));
+    case 'classify':
+    case 'stats':
+    case 'payments': {
+      const [month, option] = args;
+      if (args.length > 2 || (option !== undefined && option !== '--routes-stdin')) throw new Error('월과 경로 입력 옵션을 확인해 줘.');
+      const result = classifyMonth(db, month, option ? input() : []);
+      if (command === 'payments') return require('../lib/ledger/payments').diagnostics(result);
+      return command === 'stats' ? statistics(result) : result;
+    }
     case 'account': return addAccount(db, ...args);
     case 'alias': return addAlias(db, ...args);
     case 'unmapped': return unmapped(db);

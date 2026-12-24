@@ -454,3 +454,54 @@ node scripts/ledger.js snapshot-unconfirm 2 17
 차감을 보류한다. ambiguous_item과 missing_institution도 계속 검토 대상이다. 검토가 남으면
 통합 결과는 partial이고 확정 총자산과 순자산은 null이다. 확인 해제 즉시 기존 판단으로 돌아간다.
 계좌 재포함 중에는 확인을 적용하지 않는다. 원본 스냅샷과 거래는 수정하지 않는다.
+
+## Phase 5-2B 간편결제 거래별 연결
+
+대상은 뱅크샐러드의 미매핑 일반 결제수단 ‘토스 간편결제’와 ‘네이버페이 간편결제’다.
+계좌 별칭을 만들지 않는다. Phase 2 report와 summary, 정본과 원본 행, 스키마를 유지한다.
+조회 범위의 이체·충전·환불·저축 판정을 모두 끝낸 후 월별로 연결을 계산한다.
+이후 달의 환불이 이미 참조한 출금은 보호한다. 신규 확정 지출을 이전 환불 판정에 다시 넣지 않는다.
+정본을 교체하면 현재 행으로 다시 계산하며 연결 결과를 저장하지 않는다.
+
+### 후보와 판정
+
+- 기존 KST cutoff를 적용한 뒤 같은 분과 같은 음수 금액의 행을 묶는다. 날짜만 있는 행과
+  cutoff에서 발생 여부가 불명확한 행은 자동 연결하지 않는다. 양수·0원도 보류한다.
+- 두 서비스의 보조 행과 출금 후보가 각각 하나여야 한다. 같은 분에 다른 후보가 있으면
+  초가 일치해도 보류한다. 다른 은행과 지갑은 진단에만 표시하며 먼저 제거해 유일성을 만들지 않는다.
+- 보조 행은 KRW 지출, 출금은 포함된 money 계좌의 toss_only여야 한다. 토스의 비어 있는
+  화폐 필드는 Phase 1 원화 전용 계약을 따른다. 기존 matched, 대조 충돌, 제외 계좌와 경계 거래,
+  관계 연결·충돌, 저축 후보, 이체·충전·취소·환불 등 의심 정보가 있으면 확정하지 않는다.
+- 동일 초에는 사용자가 해당 서비스의 고유한 결제 경로라고 확인한 토스 적요(description) 또는
+  거래 기관(institution)의 전체 필드 일치를 사용한다. 경로 규칙이 없으면 이 근거는 적용하지 않는다.
+  다른 서비스의 경로와 충돌하면 분 단위로도 연결하지 않는다.
+- 분 단위 근거는 비어 있지 않은 전체 거래명의 일치다. 앞뒤 공백 제거, 연속 공백 축약,
+  소문자 변환만 허용한다. 금액·시각 또는 부분 문자열만으로 연결하지 않는다.
+- 복합 결제는 일반 간편결제 금액만 대조한다. 지갑과 포인트의 기존 집계와 원본을 유지한다.
+
+### 결과와 CLI
+
+classify의 payment에 보조 행(auxiliary)과 출금(source)의 연결 상태·단계·근거·참조를 둔다.
+출금에는 이전 분류와 사유, 보조 행의 결제수단·대분류·소분류를 남긴다. 기존 expense는 유지하고
+insufficient_evidence였던 출금만 expense로 변경한다. 확정된 보조 행은 Phase 2 review 상태를
+보존하면서 stats의 일반 검토 집계에서 제외한다. 별도 지출을 만들지 않는다.
+
+```sh
+node scripts/ledger.js payments 2031-01
+node scripts/ledger.js payments 2031-01 --routes-stdin < "$HOME/.config/galpi/payment-routes.json"
+node scripts/ledger.js classify 2031-01 --routes-stdin < "$HOME/.config/galpi/payment-routes.json"
+node scripts/ledger.js stats 2031-01 --routes-stdin < "$HOME/.config/galpi/payment-routes.json"
+```
+
+선택 규칙은 저장소 밖의 소유자 전용 파일에 아래 형식으로 보관하고 세 명령에 같은 입력을 전달한다.
+예시 값은 가상이다. 일반적인 기관명이나 서비스명이 들어 있다는 이유로 규칙을 등록하지 않는다.
+옵션을 생략하면 분 단위 전체 이름 근거만 사용한다. 규칙은 DB에 저장되지 않는다.
+
+```json
+[{"service":"토스 간편결제","field":"institution","value":"가상 전용 결제 경로 A"}]
+```
+
+payments는 confirmed와 held 건수, 이미 소비에 포함돼 추가하지 않은 금액(existing_expense),
+새로 확정한 소비(new_expense)를 원 단위로 제공한다. payments 배열에서 개별 행과 후보의
+원본 참조, 대조 상태, 단계, 보류 사유를 확인한다. multiple_sources와 shared_source는 각각
+복수 원본과 원본 공유를 뜻한다. 후보별 blocked에는 기존 매칭이나 관계 충돌 등 개별 제한이 남는다.
