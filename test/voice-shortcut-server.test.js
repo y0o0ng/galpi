@@ -236,6 +236,7 @@ test('shortcut route uses scoped device auth and saves each shared turn exactly 
       ASSISTANT_TASKS_ENABLED: 'true',
       WEB_PUSH_ENABLED: 'false',
       VOICE_SHORTCUT_ENABLED: 'true',
+      LEDGER_NOTIFICATIONS_ENABLED: 'true',
       VOICE_HALFDUPLEX_ENABLED: 'false',
       API_TOKEN,
       HOST: '127.0.0.1',
@@ -287,6 +288,24 @@ test('shortcut route uses scoped device auth and saves each shared turn exactly 
   assert.equal(storedCredential.tokenPrefix, token.slice(0, 8));
   assert.equal(JSON.stringify(storedCredential).includes(token), false);
   db.close();
+
+  await t.test('ledger bearer is isolated from voice and admin APIs', async () => {
+    const ledgerDb = new Database(dbPath);
+    const issued = require('../lib/ledger/notifications/credentials').create(ledgerDb);
+    ledgerDb.close();
+    const post = bearer => requestJson(url, '/api/ledger/notifications', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event_id: '20320401120003-583194726', app: '토스', title: '가상 결제 완료',
+        subtitle: '', body: '가상상점', notification_at: '2032-04-01T12:00:00Z', received_at: '2032-04-01T12:00:03Z' }),
+    });
+    for (const bearer of [API_TOKEN, token]) assert.equal((await post(bearer)).response.status, 401);
+    assert.equal((await post(issued.token)).response.status, 201);
+    assert.equal((await shortcutRequest(url, issued.token, {})).response.status, 401);
+    assert.equal((await requestJson(url, '/api/voice/shortcut/credentials', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + issued.token },
+    })).response.status, 401);
+    assert.ok(!logs.join('').includes(issued.token) && !logs.join('').includes('가상상점'));
+  });
 
   const missingAuth = await shortcutRequest(url, '', {
     text: '질문',

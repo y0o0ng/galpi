@@ -548,6 +548,7 @@ const voiceTts = createVoiceTtsService({
 // ─── 앱 ─────────────────────────────────────────────────────────────────────
 
 const app = express();
+require('./lib/ledger/notifications/routes').register(app, () => db);
 let voiceShortcutTurnHandler = null;
 const voiceShortcutJsonParser = express.json({ limit: '8kb' });
 app.post('/api/voice/shortcut/turn', (req, res, next) => {
@@ -929,6 +930,7 @@ db.exec(`
 `);
 
 runDatabaseMigrations(db);
+require('./lib/ledger/notifications/retention').startCleanup(db);
 const modelSettings = createModelSettingsStore(db);
 modelSettings.ensureDefaults({
   'chat.model_selection': CHAT_SELECTION_AUTO,

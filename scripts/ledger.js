@@ -20,6 +20,11 @@ const { reference } = require('../lib/ledger/relations');
 const decisions = require('../lib/ledger/decisions');
 const review = require('../lib/ledger/review');
 
+const credentials = require('../lib/ledger/notifications/credentials');
+const { cleanup } = require('../lib/ledger/notifications/retention');
+const { summary } = require('../lib/ledger/notifications/store');
+const { importLines } = require('../lib/ledger/notifications/import');
+
 const inputs = new Map([
   ['decision-classify', (db, data) => decisions.save(db, 'classify', data, classifyMonth)],
   ['decision-link', (db, data) => decisions.save(db, 'link', data, classifyMonth)],
@@ -44,6 +49,14 @@ function execute(db, command, args) {
     return db.transaction(() => inputs.get(command)(db, data)).immediate();
   }
   switch (command) {
+    case 'notification-token-create': return credentials.create(db);
+    case 'notification-token-list': return credentials.list(db);
+    case 'notification-token-revoke': return credentials.revoke(db, args[0]);
+    case 'notification-summary': return summary(db);
+    case 'notification-cleanup': return cleanup(db);
+    case 'notification-import':
+      if (process.stdin.isTTY) throw new TypeError();
+      return importLines(db, require('node:fs').readFileSync(0), args[0] === '--dry-run');
     case 'account-inclusion': return db.prepare('SELECT id, name, included FROM ledger_accounts ORDER BY id').all();
     case 'account-exclude': return setIncluded(db, args[0], false);
     case 'account-include': return setIncluded(db, args[0], true);
@@ -123,7 +136,14 @@ function execute(db, command, args) {
 }
 
 function main([command, ...args]) {
-  const write = inputs.has(command) || ['account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry',
+  if (command?.startsWith('notification-')) {
+    const valid = command === 'notification-token-revoke' ? args.length === 1
+      : !args.length || (command === 'notification-import' && args.length === 1 && args[0] === '--dry-run');
+    if (!valid) throw new TypeError();
+  }
+  const write = ['notification-token-create', 'notification-token-revoke', 'notification-cleanup'].includes(command)
+    || (command === 'notification-import' && !args.length)
+    || inputs.has(command) || ['account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry',
     'asset-extract', 'account-exclude', 'account-include', 'snapshot-unlink', 'snapshot-absent', 'snapshot-unconfirm'].includes(command);
   const db = new Database(resolveRuntimePaths().dbPath, { fileMustExist: true, readonly: !write });
   try {

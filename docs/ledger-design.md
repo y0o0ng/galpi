@@ -604,3 +604,115 @@ relation_candidates가 있으면 최종 분류 사유가 바뀌어도 relation_c
 유지한다. 여러 사유는 한 거래에 모으며 판정 해제 시 자동 판정 기준으로 다시 계산한다.
 확정된 간편결제 보조 행과 제외 거래는 일반 목록에서 빼고 판정 실패는 decision_reviews에 유지한다.
 검토함 사유의 표시 여부는 거래 통계와 관리 자산 원금에 영향을 주지 않는다.
+
+## Phase 6-1 — 토스 알림 원본 수집 (v59)
+
+토스·뱅크샐러드 월별 발급 정본과 기존 가계부 계산은 그대로 둔다. 알림은 로컬 SQLite에만
+수집한다. 거래 생성, 상세 파싱, 분류, 월별 대조, 통계, Push는 후속 작업이다.
+채팅, 기억, 검색 색인, 외부 분석기로 전달하지 않는다.
+
+### 설정과 인증정보
+
+기존 갈피 DB를 사용한다. 서버 기동이나 쓰기 명령이 v59를 적용한다.
+`LEDGER_NOTIFICATIONS_ENABLED=false`가 기본값이다. HTTP 수집을 열 때만 서버 환경에
+`LEDGER_NOTIFICATIONS_ENABLED=true`를 설정하고 재시작한다. 로컬 CLI와 만료 정리는 독립적이다.
+
+```sh
+node scripts/ledger.js notification-token-create
+node scripts/ledger.js notification-token-list
+node scripts/ledger.js notification-token-revoke 1
+```
+
+발급 결과의 id는 관리 번호다. 마지막 명령의 1을 폐기할 번호로 바꾼다.
+32바이트 난수 기반 token은 발급 결과에만 나온다. 안전한 터미널에서 단축어로 옮기고
+출력을 로그에 남기지 않는다. 목록에는 번호와 발급·폐기 시각(Unix 초)만 나온다.
+ledger_notification_credentials에는 SHA-256만 저장한다. 교체할 때 새 토큰으로 전환한 뒤
+이전 번호를 폐기하면 즉시 차단된다. 관리자 API_TOKEN 및 음성 단축어 토큰과 호환되지 않는다.
+
+### iPhone 단축어 연결
+
+1. iOS 27 앱 알림 수신 자동화에서 토스를 선택한다. 알림 객체의 앱 이름·제목·부제·본문·날짜를
+   가져온다. 현재 날짜를 한 번 받아 received_at과 이벤트 번호에 함께 쓴다.
+2. 현재 날짜를 yyyyMMddHHmmss로 포맷하고 하이픈과 100000000~999999999 난수를 붙인다.
+   이 event_id는 최초 수집 시 한 번만 만든다. 재시도 때는 날짜와 ID까지 같은 사전을 보낸다.
+3. 두 날짜를 시간대가 포함된 ISO 8601 문자열로 만들고 아래 일곱 키를 모두 텍스트로 지정한다.
+   부제가 없으면 빈 문자열을 쓴다. 제목·본문 중 하나는 공백 외 문자가 있어야 한다.
+
+```json
+{
+  "event_id": "20320401120003-583194726",
+  "app": "토스",
+  "title": "30원 캐시백",
+  "subtitle": "",
+  "body": "10,000원 결제 | 가상상점 잔액 90,000원(토스뱅크 체크카드)",
+  "notification_at": "2032-04-01T12:00:00+09:00",
+  "received_at": "2032-04-01T12:00:03+09:00"
+}
+```
+
+4. URL 콘텐츠 가져오기에서 HTTPS 갈피 주소의 정확한 경로 `/api/ledger/notifications`에
+   POST한다. 쿼리 없이 `Authorization: Bearer <발급 토큰>`, `Content-Type: application/json`을
+   헤더로 지정하고 JSON 본문에 사전의 필드를 직접 넣는다. 메모 저장·응답 공유는 생략한다.
+   프록시에서도 요청 본문과 인증 헤더를 기록하지 않는다.
+
+UTF-8 JSON 한 건은 최대 16 KiB다. 압축은 받지 않는다. 연결 IP별 프로세스당 1분 60회로
+제한하고 응답은 no-store다. 날짜는 초까지, 선택적 소수 초 및 Z 또는 ±HH:MM이 필요하다.
+실재하는 달력 날짜와 시간을 검증한다. 다른 앱, 추가 필드, 문자열 외 값은 거절한다.
+`"subtitle "`도 받아들이며 두 키가 공존하면 값이 같아야 한다.
+
+| HTTP | JSON 결과 |
+| --- | --- |
+| 201 | `{"status":"stored","id":123}` |
+| 200 | `{"status":"duplicate","id":123}` 또는 `{"status":"discarded"}` (이미 만료된 입력 포함) |
+| 409 | `{"error":"EVENT_ID_CONFLICT"}` 기존 원본 유지 |
+| 400 / 401 / 404 | 잘못된 입력 / 인증 실패 / 비활성 또는 경로 오류 |
+| 413 / 415 / 429 / 500 | 크기 초과 / JSON 외 요청 / 빈도 초과 / 저장 실패 |
+
+### 저장과 보존
+
+ledger_notifications의 payload에 앱·제목·부제·본문과 두 날짜의 원문을 한 번씩 저장한다.
+event_id와 구형 legacy_key는 서로 배타적인 UNIQUE 열이다. source는 HTTP가 shortcut,
+JSONL이 legacy_import다. 비교용 SHA-256은 고정 키 순서로 직렬화한 입력에서 계산한다.
+서버 수신 시각과 만료 시각은 Unix 밀리초다. 줄바꿈·내부 공백·날짜 표기는 그대로 유지한다.
+같은 ID의 재시도는 경로·토큰과 무관하게 동일 트랜잭션 안에서 비교한다. 내용이 같아도 ID가
+다르면 각각 보존한다. 저장 순서, ID, 알림 시각, 단축어 수신 시각 중 어느 것도 실제 거래
+시각으로 간주하지 않는다. 시간 보정을 하지 않는다.
+
+- 인증·로그인·보안 코드 등 민감 문구를 우선 차단한다. 해당 행의 원문과 입력 해시를 남기지 않는다.
+  복권, 광고, 주가·환율 변동, 환급 예정 안내도 폐기한다. 폐기 자체에 별도 영수증은 없다.
+- 결제·캐시백·입출금·충전·취소·환불 등 거래 문구가 명확하면 permanent로 보존한다.
+  예를 들어 환급액 입금 예정은 폐기하고 실제 K-패스 환급금 입금은 보존한다.
+- 금액만 있거나 불명확하면 temporary로 두고 notification_at에서 30×24시간이 지난 순간부터
+  재등록을 막는다. 재시도로 기한이 늘지 않는다. 서버 시작 시와 매시간 만료 행 전체를 삭제한다.
+  서버가 중단된 동안에는 다음 기동 또는 수동 정리까지 남는다. 별도 백업의 수명은 백업 정책을 따른다.
+- 보존 판정은 문구 기반이다. 새로운 인증·홍보 문구나 가맹점명에 포함된 키워드는 오판할 수 있다.
+
+### 기존 메모 가져오기와 진단
+
+권한을 제한한 UTF-8 JSONL 파일에 한 줄당 객체 하나를 둔다. 본문 줄바꿈은 JSON 안에서
+`\n`으로 이스케이프한다. 파일 전체를 메모리에서 읽는다.
+
+```sh
+node scripts/ledger.js notification-import --dry-run < ~/.config/galpi/notifications.jsonl
+node scripts/ledger.js notification-import < ~/.config/galpi/notifications.jsonl
+node scripts/ledger.js notification-summary
+node scripts/ledger.js notification-cleanup
+```
+
+dry-run은 읽기 전용이며 v58에서도 마이그레이션 없이 파일 안의 중복·충돌까지 모의 계산한다.
+event_id 생략은 JSONL에서만 허용한다. 파일 전체 바이트의 SHA-256과 1부터 시작하는 실제 줄
+번호가 구형 행의 키다. 빈 줄도 위치에 반영한다. 같은 파일은 그대로 재실행할 수 있다.
+줄바꿈이나 마지막 줄을 수정해도 다른 파일이 되므로 원본을 보관한다. 서로 다른 파일에서
+동일한 구형 입력이 발견되면 summary의 suspected_legacy_groups에 해당 그룹 수를 표시한다.
+병합하지 않는다. periods는 알림 원문 날짜의 연월과 보존 상태별 건수다.
+
+total은 빈 줄 제외 건수다. stored, duplicate, conflict, discarded, expired, invalid로 결과를 나누고
+permanent와 temporary는 신규 저장분만 센다. legacy는 유효한 ID 생략 건수다.
+errors에는 행 번호와 코드만 나온다. 잘린 마지막 줄 등 오류가 있어도 다른 행은 독립 처리한다.
+cleanup은 제거한 행 수만 반환한다.
+
+가상 자료 검증은 이 문서 첫 절의 Python 의존성을 설치한 환경에서 실행한다.
+
+```sh
+node --test test/ledger*.test.js test/database-migrations.test.js test/voice-shortcut*.test.js
+```
