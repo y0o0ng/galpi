@@ -20,6 +20,8 @@ const { reference } = require('../lib/ledger/relations');
 const decisions = require('../lib/ledger/decisions');
 const review = require('../lib/ledger/review');
 
+const provisional = require('../lib/ledger/notifications/provisional');
+const notificationQueries = new Set(['notification-parse', 'notification-provisional', 'notification-review']);
 const credentials = require('../lib/ledger/notifications/credentials');
 const { cleanup } = require('../lib/ledger/notifications/retention');
 const { summary } = require('../lib/ledger/notifications/store');
@@ -43,6 +45,7 @@ function input() {
 }
 
 function execute(db, command, args) {
+  if (notificationQueries.has(command)) return provisional.output(db, args[0], command);
   if (inputs.has(command)) {
     if (args.length) throw new Error('등록 정보는 표준입력으로만 받아.');
     const data = input();
@@ -137,7 +140,7 @@ function execute(db, command, args) {
 
 function main([command, ...args]) {
   if (command?.startsWith('notification-')) {
-    const valid = command === 'notification-token-revoke' ? args.length === 1
+    const valid = (notificationQueries.has(command) || command === 'notification-token-revoke') ? args.length === 1
       : !args.length || (command === 'notification-import' && args.length === 1 && args[0] === '--dry-run');
     if (!valid) throw new TypeError();
   }

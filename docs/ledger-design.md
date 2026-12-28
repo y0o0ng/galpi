@@ -721,3 +721,88 @@ cleanup은 제거한 행 수만 반환한다.
 ```sh
 node --test test/ledger*.test.js test/database-migrations.test.js test/voice-shortcut*.test.js
 ```
+
+## Phase 6-2 — 토스 알림 기반 임시 거래 (v59 유지)
+
+월별 발급 자료가 최종 정본이다. 이 조회는 정본 확보 여부에 관계없이 해당 월의 알림만
+해석한다. 정본 대조 전이므로 두 결과를 합산하지 않는다. 수집·보존, Phase 5 검토함과
+수동 판정, 자산·통계에는 연결하지 않는다. 외부 호출과 파싱 결과 저장은 없다.
+
+### 읽기 전용 조회
+
+```sh
+node scripts/ledger.js notification-parse 2026-12
+node scripts/ledger.js notification-provisional 2026-12
+node scripts/ledger.js notification-review 2026-12
+```
+
+세 명령은 YYYY-MM 인자 하나만 받고 기존 DB를 읽기 전용으로 연다. migration과 cleanup을
+실행하지 않는다. parse는 알림별 역할·근거·검토 사유(diagnostics), provisional은 임시 거래
+목록(transactions), review는 알림 전용 검토 목록(reviews)을 반환한다. CLI에는 원문, 가맹점,
+상대방, 잔액, 외부 식별 키를 출력하지 않는다. 금액과 시각이 있으므로 결과 공유에 유의한다.
+
+`lib/ledger/notifications/provisional.js`의 readMonth는 notification_at을 Asia/Seoul로 변환해
+월을 고르고 원래 시각 순으로 표시한다. 은행 거래 시각 추정이나 고정 보정은 하지 않는다.
+expires_at이 조회 시각 이하인 행은 제외한다. 현재 구현은 만료 전 행을 순회하므로
+영구 보존 건수가 늘면 조회 비용도 늘어난다.
+
+내부 거래는 notification_id와 event_id 또는 legacy_key, notification_at·received_at 원문,
+server_received_at(Unix 밀리초), parser_version(현재 1)을 가진다. ID는
+`notification:<notification_id>:<role>`이다. 같은 역할은 한 알림에서 최대 한 번만 만들고,
+다른 알림의 금액·시각이 같아도 병합하지 않는다. 미확인은 null로 두며 0은 유효한 값이다.
+
+### 파서 v1
+
+금액은 원 단위 정수다. 쉼표가 있으면 세 자리씩 끊고 JavaScript 안전 정수 범위만 허용한다.
+제목의 금액과 동작, 체크카드 본문의 지정된 결제·잔액 위치만 읽는다. 부제·본문에서 별도의
+거래 금액이 발견되면 자동 해석을 보류한다. 시세·광고·인증 등 폐기 대상은 거래로 만들지 않는다.
+
+| 근거 | 역할 및 부호 | 해석 범위 |
+| --- | --- | --- |
+| card_body | payment − | 금액 결제 뒤 세로줄, 가맹점, 잔액, 토스뱅크 체크카드가 있는 본문. 잔액은 표시 값이다. |
+| cashback_title | cashback + | 위 결제와 함께 표시된 제목의 캐시백. 결제액에서 차감하지 않는다. |
+| one_click | payment − | 결제 제목과 토스뱅크 구분점 뒤의 가맹점_토스 원클릭결제. 다음 줄 포인트 안내는 거래가 아니다. |
+| account_arrow | deposit + / withdrawal − | 입출금 제목과 내 토스뱅크 통장 기준 화살표 방향이 일치할 때 상대방을 추출한다. |
+| wallet_charge | charge − | 출금 상대가 네이버페이·카카오페이·토스페이·페이코의 명시적 충전인 경우 소비에서 제외한다. |
+| transport_refund | refund_candidate + | K-패스 또는 교통비 환급금 입금. 수입으로 확정하지 않는다. |
+| amount_title | payment − / charge − / cashback + / cancellation + / refund_candidate + | 명확한 결제·충전·독립 캐시백·결제 취소·환불 제목. 취소·환불·충전은 동작 뒤 금액도 지원한다. |
+
+캐시백은 실제 입금 여부를 확인할 수 없다. 교통 이용 일자나 원래 결제액은 복원하지 않는다.
+원클릭결제의 경로 접미사는 payment_route로 분리한다. merchant_raw는 가맹점 부분의 표기를
+유지한다. merchant는 NFKC 변환과 공백 정리 후 밑줄로 구분된 끝의 KCP, KICC, TOSS,
+토스 원클릭결제, 네이버페이, 토스페이만 제거한 값이다. 괄호와 상호 내부 문자는 유지한다.
+
+### 카테고리 추천
+
+`categories.js`는 다음 규칙 중 하나의 범주만 일치할 때 suggested_category를 채운다.
+추천값은 사용자 판정으로 저장하지 않는다. 카테고리를 몰라도 명확한 거래는 유지한다.
+
+| 범주 | 초기 규칙 |
+| --- | --- |
+| 식비 | 롯데리아, 맥도날드, 버거킹, 맘스터치, 서브웨이·써브웨이, 모스버거, KFC |
+| 배달 | 쿠팡이츠, 배달의민족, 요기요, 배민원 |
+| 카페 | 스타벅스, 이디야, 메가커피·메가MGC커피, 컴포즈커피, 빽다방, 투썸플레이스, 폴바셋, 할리스커피 |
+| 편의점 | 세븐일레븐, 이마트24, 씨유편의점, GS25, 독립 표기 또는 지점명 앞 CU |
+| 교통 | 한국철도공사, 코레일 승차권, 에스알 승차권, SRT, 카카오 T 택시, 개인·법인택시, 택시·대중교통·시내버스·지하철 요금이나 결제 |
+| 생활용품 | 아성다이소, 다이소 |
+| 구독 | 넷플릭스, Spotify, YouTube Premium, ChatGPT, Apple Music |
+| 공과금 | 한국전력, 전기·도시가스·수도 요금 |
+| 의료 | 병원·약국·의원으로 끝나는 상호 |
+| 문화·여가 | 롯데시네마, 메가박스, CGV |
+| 도서 | 교보문고, 영풍문고 |
+
+코레일유통, 일반 쿠팡·쇼핑몰, 카카오_TOSS, 결제대행사 이름만으로 상품이나 용도를 추정하지 않는다.
+가맹점명이 없거나 여러 범주가 일치하면 미추천이다.
+
+### 알림 전용 검토
+
+거래를 만들지 못하면 transaction_id가 null이다. unsupported_format은 미지원 양식,
+invalid_amount는 금액 추출 실패, amount_conflict는 복수 금액 충돌, direction_unknown은 방향
+불명 또는 모순, unsupported_currency는 인식한 외화 표기, uncertain_status는 미완료·예정 등이다.
+외화 환산과 알 수 없는 문구의 추측은 하지 않는다. 폐기 대상은 discarded로 차단한다.
+
+거래를 만들고도 일반 입출금의 경제적 의미(economic_meaning_unknown), 취소·환불의 원거래
+(original_transaction_unknown), 캐시백 입금(cashback_credit_unknown)이 불명확하면 해당 임시
+거래 ID로 검토 항목을 남긴다. 파서 변경이나 보존 만료로 다음 조회 결과는 달라질 수 있다.
+
+가상 자료 테스트는 `node --test test/ledger-notification-provisional.test.js`로 실행한다.
