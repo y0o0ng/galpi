@@ -108,6 +108,42 @@ test('strict calendar, schema and legacy subtitle normalization', t => {
   assert.equal(collect(db, { ...old, 'subtitle ': subtitle }).status, 'duplicate');
 });
 
+const paymentTitle = '15,800원 결제 완료';
+const retentionCases = [
+  ['permanent', paymentTitle, '토스뱅크 ・ 가상가맹점_토스 원클릭결제\n보너스 포인트 적립 가능'],
+  ['permanent', paymentTitle, '시온 가상상점 / 적립 가능'],
+  ['permanent', '30원 캐시백', '10,000원 결제 | 가상상점 (토스뱅크 체크카드)'],
+  ['permanent', '토스 원클릭결제 완료', '포인트 적립 가능'],
+  ['discarded', '주식 가격이 5% 떨어졌어요(25,700원)'],
+  ['discarded', '주식 가격이 18% 떨어졌어요.'],
+  ['discarded', '주식 가격이 5% 올랐어요.'],
+  ['discarded', '미국 달러 1,336.9원', '어제보다 1.5원 올랐어요.'],
+  ['discarded', '미국 달러 1,336.9원 / 어제보다 1.5원 떨어졌어요.'],
+  ['discarded', '환율 하락 안내'],
+  ['discarded', '환율 상승 안내'],
+  ['permanent', '외화 결제 완료', '미국 달러 12.50 / 적용 환율 1,336.9원'],
+  ['permanent', '환전 완료', '미국 달러 10 / 환율이 어제보다 1.5원 올랐어요.'],
+  ['permanent', '증권계좌 2,000원 입금', '주식 매도 대금'],
+  ['permanent', '증권계좌 출금 완료', '주식 매수 대금'],
+  ['temporary', '15,800원 결제 예정', '토스 원클릭결제'],
+  ['temporary', '15,800원 결제', '결제 실패'],
+  ['temporary', '토스 원클릭결제 거절'],
+  ['temporary', paymentTitle, '결제 거절'],
+  ['discarded', '(광고) 15,800원 결제하면', '보너스 포인트 적립 가능'],
+  ['temporary', '15,800원 결제 완료 시 혜택'],
+  ['temporary', '토스 원클릭결제', '결제하면 포인트 증정'],
+  ['discarded', paymentTitle, '인증번호 000000'],
+  ['discarded', paymentTitle, '가상상점', '보안 코드 000000'],
+  ['temporary', '미국 달러 1,336.9원', '안내'],
+  ['temporary', '알림', '포인트 적립 가능'],
+];
+
+for (const [expected, title, body = '', subtitle = ''] of retentionCases) {
+  test('retention ' + expected + ' — ' + title + ' / ' + body.split('\n')[0], () => {
+    assert.equal(policy({ title, subtitle, body }), expected);
+  });
+}
+
 test('retention precedence, absolute expiry and cleanup', t => {
   const { db } = setup(t);
   for (const title of ['인증번호 123456', 'OTP', '로그인 요청', '보안 코드', '결제 인증']) {
