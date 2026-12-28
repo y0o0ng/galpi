@@ -96,6 +96,7 @@ test('one click, whitespace, nested merchant parentheses and zero balance', () =
 });
 
 for (const [title, body, type, amount, reason] of [
+  ['10,300원 입금', '가상이벤트 → 내 토스뱅크 통장', 'deposit', 10300, 'economic_meaning_unknown'],
   ['10,300원 입금', '홍길동 → 내 토스뱅크 통장', 'deposit', 10300, 'economic_meaning_unknown'],
   ['10,000원 출금', '내 토스뱅크 통장 → 홍길동', 'withdrawal', -10000, 'economic_meaning_unknown'],
   ['10,000원 출금', '내 토스뱅크 통장 → 네이버페이충전', 'charge', -10000],
@@ -206,4 +207,44 @@ test('CLI reads only, redacts free text and leaves selected source and statistic
   }
   assert.deepEqual(stats(), before);
   assert.deepEqual(fs.readFileSync(file), bytes);
+});
+
+const notices = [
+  ['10,000원 결제', '결제 한도 안내'],
+  ['1,000원 캐시백', '이번 주 혜택을 받아보세요'],
+  ['1,000원 캐시백', '첫 결제 시 지급돼요'],
+  ['500원 캐시백', '조건 충족 시 적립'],
+  ['500원 캐시백', '다음 달에 받을 수 있어요'],
+  ['500원 캐시백', '이벤트에 참여하세요'],
+  ['500원 캐시백', '추후 지급될 수 있어요'],
+  ['500원 캐시백', '지금 신청하기', '참여 혜택'],
+  ['10,000원 결제', '포인트 적립 가능'],
+];
+
+for (const [title, body, subtitle = ''] of notices) {
+  test('notice without transaction evidence: ' + body, () => {
+    assert.deepEqual(parse({ ...input(title, body), subtitle }), {
+      transactions: [], review_reasons: ['uncertain_status'],
+    });
+  });
+}
+
+test('notice review survives monthly projection without suppressing confirmed or temporary transactions', t => {
+  const { db } = fixture(t);
+  const ids = notices.map(([title, body, subtitle = ''], i) =>
+    collect(db, { ...input(title, body, i), subtitle }, { now }).id);
+  const temporary = collect(db, input('94원 캐시백', card.replace('가상배달', '가상이벤트상점'), 21), { now });
+  assert.equal(temporary.retention, 'temporary');
+  collect(db, input('15,800원 결제 완료', click, 22), { now });
+  collect(db, input('27원 캐시백', '25일 대중교통 이용 (토스뱅크 체크카드)', 23), { now });
+  const { transactions, diagnostics, reviews } = readMonth(db, month, now);
+  assert.deepEqual(transactions.map(tx => tx.amount), [-31500, 94, -15800, 27]);
+  assert.deepEqual(reviews.filter(row => row.transaction_id === null), ids.map(notification_id => ({
+    notification_id, transaction_id: null, reasons: ['uncertain_status'],
+  })));
+  for (const id of ids) {
+    const diagnostic = diagnostics.find(row => row.notification_id === id);
+    assert.deepEqual(diagnostic.roles, []);
+    assert.deepEqual(diagnostic.review_reasons, ['uncertain_status']);
+  }
 });
