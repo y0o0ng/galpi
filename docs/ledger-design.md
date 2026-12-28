@@ -738,7 +738,7 @@ node scripts/ledger.js notification-review 2026-12
 
 세 명령은 YYYY-MM 인자 하나만 받고 기존 DB를 읽기 전용으로 연다. migration과 cleanup을
 실행하지 않는다. parse는 알림별 역할·근거·검토 사유(diagnostics), provisional은 임시 거래
-목록(transactions), review는 알림 전용 검토 목록(reviews)을 반환한다. CLI에는 원문, 가맹점,
+목록(transactions), review는 Phase 6-2A의 사용자 검토·정본 대기 목록과 건수를 반환한다. CLI에는 원문, 가맹점,
 상대방, 잔액, 외부 식별 키를 출력하지 않는다. 금액과 시각이 있으므로 결과 공유에 유의한다.
 
 `lib/ledger/notifications/provisional.js`의 readMonth는 notification_at을 Asia/Seoul로 변환해
@@ -812,3 +812,24 @@ invalid_amount는 금액 추출 실패, amount_conflict는 복수 금액 충돌,
 거래 ID로 검토 항목을 남긴다. 파서 변경이나 보존 만료로 다음 조회 결과는 달라질 수 있다.
 
 가상 자료 테스트는 `node --test test/ledger-notification-provisional.test.js`로 실행한다.
+
+## Phase 6-2A — 사용자 검토와 정본 대기 분리 (v59 유지)
+
+`node scripts/ledger.js notification-review 2026-12`는 기존과 같은 KST 월을 받아
+다음 결과를 조회 시 계산한다. 이 구분은 알림 전용이며 Phase 5-3 검토함과 독립적이다.
+
+| 출력 | 포함 기준 |
+| --- | --- |
+| reviews | needs_review. 사용자가 판단할 사유가 하나 이상 있는 항목 |
+| pending_reconciliation | cashback_credit_unknown 또는 original_transaction_unknown만 있는 항목 |
+| summary | needs_review, pending_reconciliation, 두 건수를 더한 total_unresolved |
+
+항목에는 notification_id, transaction_id, reasons를 그대로 둔다. 거래를 만들지 못하면
+transaction_id는 null이다. 한 항목에 여러 사유가 있어도 전체 사유를 유지하고 한 번만 센다.
+일반 입출금의 경제적 의미, 형식·금액·방향·통화·발생 여부 문제 및 새로 추가된 미해결 사유는
+모두 사용자 검토가 우선이다. 한 알림에 결제와 캐시백이 함께 있으면 각 파생 거래를 따로 판정한다.
+
+`notification-provisional`의 review_status는 needs_review, pending_reconciliation 또는
+사유가 없는 경우 null이다. `notification-parse`에는 두 상태의 진단 사유가 모두 남는다.
+월이 지나거나 발급 자료를 확보해도 대기 항목을 자동 전환하지 않는다. 기존 만료 기준은 유지한다.
+정본 자동 대조, 시간 보정, 통계 합산이나 상태 저장은 하지 않는다.

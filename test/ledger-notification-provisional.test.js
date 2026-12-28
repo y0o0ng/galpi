@@ -10,7 +10,7 @@ const Database = require('better-sqlite3');
 const { migrations } = require('../lib/database-migrations');
 const { parse } = require('../lib/ledger/notifications/parser');
 const { normalizeMerchant, recommend } = require('../lib/ledger/notifications/categories');
-const { readMonth } = require('../lib/ledger/notifications/provisional');
+const { readMonth, reviewStatus } = require('../lib/ledger/notifications/provisional');
 const { collect } = require('../lib/ledger/notifications/store');
 const { importLines } = require('../lib/ledger/notifications/import');
 const { addAccount, addAlias } = require('../lib/ledger/accounts');
@@ -68,7 +68,11 @@ test('card amount, cashback and balance remain independent with stable roles', t
   assert.equal(payment.merchant, '가상배달');
   assert.equal(payment.suggested_category, null);
   assert.equal(reward.cashback_credited, null);
-  assert.deepEqual(first.reviews, [{ notification_id: id, transaction_id: reward.id, reasons: ['cashback_credit_unknown'] }]);
+  assert.equal(payment.review_status, null);
+  assert.equal(reward.review_status, 'pending_reconciliation');
+  assert.deepEqual(first.reviews, []);
+  assert.deepEqual(first.diagnostics[0].review_reasons, reward.review_reasons);
+  assert.deepEqual(first.pending_reconciliation, [{ notification_id: id, transaction_id: reward.id, reasons: ['cashback_credit_unknown'] }]);
 });
 
 test('one click, whitespace, nested merchant parentheses and zero balance', () => {
@@ -174,6 +178,7 @@ test('KST month, same instant, legacy rows, expired and unparsed notifications',
   assert.equal(new Set(result.transactions.filter(tx => !tx.event_id).map(tx => tx.legacy_key)).size, 2);
   assert.deepEqual(result.reviews, [{ notification_id: unknown.id, transaction_id: null, reasons: ['unsupported_format'] }]);
   assert.equal(readMonth(db, month, end).diagnostics.length, 5);
+  assert.equal(readMonth(db, month, end).summary.total_unresolved, 0);
   assert.equal(db.prepare('SELECT COUNT(*) FROM ledger_notifications').pluck().get(), 8);
 });
 
@@ -189,6 +194,7 @@ test('CLI reads only, redacts free text and leaves selected source and statistic
   const before = stats();
   collect(db, input('10,000원 출금', '내 토스뱅크 통장 → 가상인 123-456789-000'));
   collect(db, input('15,800원 결제 완료', click.replace('가상철도', '스타벅스 비공개지점'), 2));
+  collect(db, input('25원 캐시백', '가상인 비공개지점', 3));
   const bytes = fs.readFileSync(file);
   function cli(...args) {
     const result = spawnSync(process.execPath, ['scripts/ledger.js', ...args],
@@ -196,11 +202,19 @@ test('CLI reads only, redacts free text and leaves selected source and statistic
     assert.doesNotMatch(result.stdout + result.stderr, /가상인|456789|비공개지점|보너스/);
     return result;
   }
-  for (const [command, field, count] of [['parse', 'diagnostics', 2], ['provisional', 'transactions', 2], ['review', 'reviews', 1]]) {
+  for (const [command, field, count] of [['parse', 'diagnostics', 3], ['provisional', 'transactions', 3], ['review', 'reviews', 1]]) {
     const name = 'notification-' + command;
     const result = cli(name, month);
     assert.equal(result.status, 0, result.stderr);
-    const rows = JSON.parse(result.stdout)[field];
+    const payload = JSON.parse(result.stdout);
+    const rows = payload[field];
+    if (command === 'review') {
+      assert.deepEqual(payload.summary, { needs_review: 1, pending_reconciliation: 1, total_unresolved: 2 });
+      assert.equal(payload.pending_reconciliation.length, 1);
+    }
+    if (command === 'provisional') {
+      assert.deepEqual(rows.map(row => row.review_status), ['needs_review', null, 'pending_reconciliation']);
+    }
     assert.equal(rows.length, count);
     if (field === 'transactions') assert.equal(rows[1].suggested_category, '카페');
     for (const args of [[], ['2032-13'], [month, '--write']]) assert.notEqual(cli(name, ...args).status, 0);
@@ -246,5 +260,49 @@ test('notice review survives monthly projection without suppressing confirmed or
     const diagnostic = diagnostics.find(row => row.notification_id === id);
     assert.deepEqual(diagnostic.roles, []);
     assert.deepEqual(diagnostic.review_reasons, ['uncertain_status']);
+  }
+});
+
+test('all reasons determine one status, including unknown and mixed reasons', () => {
+  const pending = ['cashback_credit_unknown', 'original_transaction_unknown'];
+  assert.equal(reviewStatus([]), null);
+  assert.equal(reviewStatus(pending), 'pending_reconciliation');
+  for (const reason of ['economic_meaning_unknown', 'unsupported_format', 'invalid_amount', 'amount_conflict',
+    'direction_unknown', 'unsupported_currency', 'uncertain_status', 'new_reason']) {
+    const mixed = Object.freeze([...pending, reason]);
+    assert.equal(reviewStatus(mixed), 'needs_review');
+    assert.equal(reviewStatus([reason, ...pending]), 'needs_review');
+    assert.deepEqual(mixed, [...pending, reason]);
+  }
+});
+
+test('one unresolved entry per source or role, independent of age and identifier format', t => {
+  const { db } = fixture(t);
+  const lines = [
+    input('6원 캐시백', '25일 대중교통 이용', 1),
+    input('100원 결제 취소', '', 2),
+    input('200원 환불 완료', '', 3),
+    input('300원 입금', 'K-패스 환급금 입금 → 내 토스뱅크 통장', 4),
+    input('400원 입금', '가상인 → 내 토스뱅크 통장', 5),
+    input('500원 출금', '내 토스뱅크 통장 → 가상인', 6),
+    input('5,00원 결제', '', 7),
+  ];
+  const jsonl = lines.map((line, i) => JSON.stringify(i % 2 ? line :
+    { ...line, event_id: undefined, subtitle: undefined, 'subtitle ': '' })).join('\n');
+  assert.equal(importLines(db, Buffer.from(jsonl)).stored, 7);
+  const result = readMonth(db, month, now);
+  assert.deepEqual(result, readMonth(db, month, Date.parse('2034-01-01T12:00:00Z')));
+  assert.deepEqual(result.summary, { needs_review: 3, pending_reconciliation: 4, total_unresolved: 7 });
+  const all = [...result.reviews, ...result.pending_reconciliation];
+  assert.equal(new Set(all.map(r => r.transaction_id ?? r.notification_id)).size, 7);
+  assert.deepEqual(result.reviews.at(-1), { notification_id: 7, transaction_id: null, reasons: ['invalid_amount'] });
+  assert.deepEqual(result.transactions.map(tx => tx.amount), [6, 100, 200, 300, 400, -500]);
+  for (const tx of result.transactions) {
+    const items = tx.notification_id <= 4 ? result.pending_reconciliation : result.reviews;
+    assert.equal(tx.review_status, tx.notification_id <= 4 ? 'pending_reconciliation' : 'needs_review');
+    assert.equal(tx.id, 'notification:' + tx.notification_id + ':' + tx.role);
+    assert.ok(tx.notification_id % 2 ? tx.legacy_key : tx.event_id);
+    assert.deepEqual(items.find(item => item.transaction_id === tx.id).reasons, tx.review_reasons);
+    assert.deepEqual(result.diagnostics[tx.notification_id - 1].review_reasons, tx.review_reasons);
   }
 });
