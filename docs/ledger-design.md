@@ -867,7 +867,8 @@ coverage는 알림 날짜의 토스 정본 범위다. covered, outside_partial_p
 YYYY-MM-DDTHH:mm:ss다. notification_at, received_at, server_received_at(Unix 밀리초)이
 모두 cutoff 이하인 알림만 후보 생성과 점유 경쟁에 참여한다. 과거 JSONL의 서버 확보 시각은
 실제 가져온 시각이다. cutoff가 없는 조회에는 이 제한을 적용하지 않는다.
-cutoff 이후 은행 거래·가져온 파일·기록한 수동 판정도 배제한다.\n나중에 추가된 파일이나 판정이 있으면 메모리에 해당 시점까지의 가계부 자료만
+cutoff 이후 은행 거래·가져온 파일·기록한 수동 판정도 배제한다.
+나중에 추가된 파일이나 판정이 있으면 메모리에 해당 시점까지의 가계부 자료만
 투영해 기존 분류기를 실행한다. v59에 정본 선택 이력이 없으므로 교체 전 선택이나 과거
 계좌 설정을 복원하지 않는다. now는 만료 검사에 사용하며 기본값은 조회 시각이다.
 routes는 기존 간편결제 경로 규칙이다. CLI는 현재 정본과 기본 경로 설정을 사용한다.
@@ -900,3 +901,73 @@ routes는 기존 간편결제 경로 규칙이다. CLI는 현재 정본과 기�
 향후 6-3C에서 정본의 기존 소비 분류와 미확보 기간 임시 결제를 한 금액으로 제공한다.
 confirmed는 정본 한 번, suggested는 정본 우선, conflict는 중복 집계를 막고 검토 보류한다.
 이번 조회는 소비·자산 합산, 수동 확정, 판정 저장을 수행하지 않는다.
+
+## Phase 6-3C — 실시간 통합 소비
+
+기본 화면과 향후 예산 계산의 기준값은 `summary.net_expense` 하나다. 통합 조회는 v59에서
+읽기 트랜잭션 하나로 계산한다. 월별 정본·분류·수동 판정·자산·기존 stats 및 검토함은 그대로 둔다.
+화면, 예산 기능, 판정 저장은 이 단계에 포함하지 않는다.
+
+```bash
+node scripts/ledger.js spending-combined 2032-04
+node scripts/ledger.js spending-combined-detail 2032-04
+node scripts/ledger.js spending-combined-review 2032-04
+node scripts/ledger.js spending-combined 2032-04 --routes-stdin < ~/.config/galpi/routes.json
+```
+
+세 명령 모두 기존 간편결제 경로 배열을 --routes-stdin으로 받는다. CLI는 원문과 거래명,
+상대방, 계좌번호, 잔액, 수동 메모를 출력하지 않는다. 시트와 자유 입력 카테고리는 출력별
+순번을 사용한다. 내장 추천 카테고리와 미분류는 이름을 유지한다.
+
+### 합계와 귀속
+
+- canonical의 gross_expense, refund, net_expense는 동일 조건의 기존 statistics 결과다.
+  기존 expense를 유지하며 환불은 정본 환불만 차감한다. 수동 판정, 제외, 간편결제 보조 행
+  등은 기존 집계 계약을 따른다.
+- supplemented는 알림으로 보완한 정본 출금 합계다. confirmed인 음수 원화 payment와
+  동일 금액으로 연결된 포함 대상 money 계좌의 unclassified / insufficient_evidence만
+  허용한다. 수동 판정 및 적용 실패, 관계·충돌, 관리 저축 후보, 제외 계좌·상대방,
+  간편결제 연결과 충돌하면 보완하지 않는다. 금액과 발생 월은 정본 기준이다.
+  supplement_evidence에 파서 근거별 보완 건수를 기록한다.
+- provisional은 정본 미확보 기간에 대응 후보가 없는 음수 원화 payment 합계다.
+  알림 발생 월을 사용한다. 제외 정책과 충돌하거나 같은 금액의 날짜 단위 원본 또는
+  cutoff가 걸친 분 단위 원본으로 중복 가능성이 남으면 보류한다.
+- gross_expense는 canonical.gross_expense + supplemented + provisional이다.
+  net_expense는 gross_expense에서 canonical.refund를 뺀다. by_category에도 같은 세 금액을
+  제공한다. 카테고리는 수동 판정, 연결된 결제·정본 분류, 알림 추천, 미분류 순으로 선택한다.
+  카테고리 미확인은 소비를 막지 않는다.
+- duplicates_prevented는 기존 지출에 confirmed로 연결되어 알림 추가를 막은 건수와 금액이다.
+  추천·충돌을 중복 확정으로 세지 않는다. suggested와 conflict는 정본 소비를 유지하며
+  알림을 더하지 않는다. 입출금·충전·캐시백·환급 후보·취소·포인트도 독립 소비로 더하지 않는다.
+  캐시백은 결제액에서 차감하지 않는다.
+
+### 조회 시점과 확보 범위
+
+내부 함수 `spending(db, month, { now, cutoff, routes })`의 기본 cutoff는 조회 시점의 KST
+초 단위 시각이다. 명시할 때도 YYYY-MM-DDTHH:mm:ss를 사용한다. now는 만료 검사에 쓰는
+Unix 밀리초다. 6-3B와 동일한 가용성 검사와 계좌 정책·경로를 사용한다. 이후 가져온 파일,
+거래, 판정, 이후 발생·수신·저장된 알림은 제외한다. 파싱 실패 항목에도 이 조건을 적용한다.
+교체 전 정본 선택과 과거 계좌 설정은 v59에서 복원하지 못한다.
+
+대조는 인접 월 양쪽의 알림과 거래를 검토한다. confirmed는 정본 발생 월에 한 번만 귀속한다.
+정본 통계의 분류 범위는 기존 stats처럼 요청 월에서 끝낸다. 이후 정본 추가나 교체 시
+기존 임시 지출과 보완 지출을 처음부터 다시 계산한다.
+
+토스 거래 정본의 선택 기간 밖은 uncovered다. 선택 기간 안에서 대응 거래가 없으면
+unmatched_in_coverage로 검토한다. 부분 월 마지막 날은 실제 수록 거래로 확인되는 시점까지만
+확보로 판단한다. 이후에는 uncertain_boundary로 보류한다. 마지막 거래를 종료 시각으로
+간주하지 않는다. v59에는 토스의 정확한 거래 수록 종료 시각이 없다. 뱅크샐러드 발급 시각은
+자산 스냅샷의 관측 시각이며 토스 거래의 종료 근거로 사용하지 않는다.
+
+### 상세와 통합 검토
+
+detail의 canonical에는 정본별 원래 분류와 effective_classification, 근거, 금액과 반영 여부가
+있다. notifications에는 임시 거래별 대조 상태·후보·검토 사유와 추가 반영 여부가 있다.
+알림의 included는 알림 자체에서 더한 금액이 있을 때만 참이다. 보완 금액은 정본 행에 표시한다.
+
+review의 reviews는 파싱 실패, 대조 후 남은 사유, 추천·충돌, 미대조·경계 보류를 합친다.
+원래 review_reasons와 post_review_reasons를 보존하며 같은 거래의 여러 사유는 한 항목으로
+묶는다. 해소된 캐시백 입금 사유만으로 항목을 다시 만들지 않는다. 통합 status는 사용자 확인이
+필요한 사유가 있으면 needs_review, 정본 대기 사유만 남으면 pending_reconciliation이다.
+held는 두 상태의 합이고 conflicts는 그중 대조 충돌 건수다. 충전 충돌처럼 post_review_status가
+null인 경우도 포함한다. Phase 5-3 검토함과 6-2A 원래 목록은 별개다.

@@ -105,6 +105,9 @@ function execute(db, command, args) {
       return review.detail(classifyMonth(db, month, routes), target);
     }
     case 'decision-history': return decisions.history(db, args[0]);
+    case 'spending-combined':
+    case 'spending-combined-detail':
+    case 'spending-combined-review':
     case 'decisions':
     case 'review':
     case 'classify':
@@ -112,6 +115,10 @@ function execute(db, command, args) {
     case 'payments': {
       const [month, option] = args;
       if (args.length > 2 || (option !== undefined && option !== '--routes-stdin')) throw new Error('월과 경로 입력 옵션을 확인해 줘.');
+      if (command.startsWith('spending-combined')) {
+        return require('../lib/ledger/notifications/combined-spending').output(db, month, command,
+          { routes: option ? input() : [] });
+      }
       const result = classifyMonth(db, month, option ? input() : []);
       if (command === 'decisions') return result.decisions || [];
       if (command === 'review') return review.inbox(result);
