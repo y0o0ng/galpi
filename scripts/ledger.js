@@ -21,7 +21,7 @@ const decisions = require('../lib/ledger/decisions');
 const review = require('../lib/ledger/review');
 
 const provisional = require('../lib/ledger/notifications/provisional');
-const notificationQueries = new Set(['notification-parse', 'notification-provisional', 'notification-review']);
+const notificationQueries = new Set(['notification-parse', 'notification-provisional', 'notification-review', 'notification-reconcile']);
 const credentials = require('../lib/ledger/notifications/credentials');
 const { cleanup } = require('../lib/ledger/notifications/retention');
 const { summary } = require('../lib/ledger/notifications/store');
@@ -45,6 +45,7 @@ function input() {
 }
 
 function execute(db, command, args) {
+  if (command === 'notification-reconcile') return require('../lib/ledger/notifications/reconcile').output(db, args[0]);
   if (notificationQueries.has(command)) return provisional.output(db, args[0], command);
   if (inputs.has(command)) {
     if (args.length) throw new Error('등록 정보는 표준입력으로만 받아.');

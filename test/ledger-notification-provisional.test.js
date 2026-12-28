@@ -202,7 +202,8 @@ test('CLI reads only, redacts free text and leaves selected source and statistic
     assert.doesNotMatch(result.stdout + result.stderr, /가상인|456789|비공개지점|보너스/);
     return result;
   }
-  for (const [command, field, count] of [['parse', 'diagnostics', 3], ['provisional', 'transactions', 3], ['review', 'reviews', 1]]) {
+  for (const [command, field, count] of [['parse', 'diagnostics', 3], ['provisional', 'transactions', 3], ['review', 'reviews', 1],
+    ['reconcile', 'transactions', 3]]) {
     const name = 'notification-' + command;
     const result = cli(name, month);
     assert.equal(result.status, 0, result.stderr);
@@ -216,7 +217,8 @@ test('CLI reads only, redacts free text and leaves selected source and statistic
       assert.deepEqual(rows.map(row => row.review_status), ['needs_review', null, 'pending_reconciliation']);
     }
     assert.equal(rows.length, count);
-    if (field === 'transactions') assert.equal(rows[1].suggested_category, '카페');
+    if (command === 'reconcile') assert.equal(payload.summary.pending, 3);
+    if (command === 'provisional') assert.equal(rows[1].suggested_category, '카페');
     for (const args of [[], ['2032-13'], [month, '--write']]) assert.notEqual(cli(name, ...args).status, 0);
   }
   assert.deepEqual(stats(), before);
