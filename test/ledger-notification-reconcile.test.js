@@ -9,6 +9,7 @@ const { saveImport } = require('../lib/ledger/store');
 const { selectMonth } = require('../lib/ledger/months');
 const { classifyMonth } = require('../lib/ledger/classify');
 const { save } = require('../lib/ledger/decisions');
+const { importLines } = require('../lib/ledger/notifications/import');
 const { collect } = require('../lib/ledger/notifications/store');
 const { readMonth } = require('../lib/ledger/notifications/provisional');
 const { reconcile, output } = require('../lib/ledger/notifications/reconcile');
@@ -37,10 +38,10 @@ function fixture(t) {
     selectMonth(db, replace, period, id);
     return id;
   }
-  function notify(title = '1,200원 결제', content = body, time = at) {
+  function notify(title = '1,200원 결제', content = body, time = at, received = shift(2000), stored = now) {
     const result = collect(db, { title, body: content, app: '토스', subtitle: '',
-      notification_at: time + '+09:00', received_at: shift(2000) + '+09:00',
-      event_id: '20320401120000-' + (100000000 + ++seq) }, { now });
+      notification_at: time + '+09:00', received_at: received + '+09:00',
+      event_id: '20320401120000-' + (100000000 + ++seq) }, { now: stored });
     assert.equal(result.status, 'stored');
   }
   const read = options => reconcile(db, month, { now, ...options }).transactions;
@@ -51,7 +52,8 @@ function fixture(t) {
 test('matched pair is one payment, separate credit resolves only its own reason', t => {
   const { db, select, notify, read, states } = fixture(t);
   select([card, { ...credit, occurred_kst: shift(1) }]);
-  select([salad], 'banksalad');
+  select([salad, { ...salad, transaction_type: '수입', description: '카드 캐시백', amount: 7,
+    occurred_kst: shift(1) }], 'banksalad');
   notify('7원 캐시백');
   const before = readMonth(db, month, now);
   db.pragma('query_only = ON');
@@ -59,7 +61,9 @@ test('matched pair is one payment, separate credit resolves only its own reason'
   const [p, c] = read();
   assert.equal(p.candidates.length, 1);
   assert.equal(p.candidates[0].counterpart.source, 'banksalad');
+  assert.equal(c.candidates.length, 1);
   assert.equal(c.candidates[0].reference.row_number, 2);
+  assert.equal(c.candidates[0].counterpart.row_number, 2);
   assert.equal(c.candidates[0].delta_seconds, -1);
   assert.equal(c.review_status, 'pending_reconciliation');
   assert.equal(c.post_review_status, null);
@@ -146,8 +150,8 @@ test('adjacent KST bank rows and notification claims cross month boundaries', t 
 
 test('cutoff excludes future transactions, notifications and imports before Phase 2', t => {
   const { db, notify, select, states } = fixture(t);
-  notify();
-  notify(undefined, undefined, shift(2));
+  notify(undefined, undefined, at, at);
+  notify(undefined, undefined, shift(2), at);
   select([card, { ...card, occurred_kst: shift(1) }]);
   const id = select([{ ...salad, currency: 'USD' }], 'banksalad');
   db.prepare('UPDATE ledger_imports SET imported_at=? WHERE id=?').run(now / 1000 + 1, id);
@@ -239,4 +243,79 @@ test('cashback substring in an ordinary sender name is insufficient', t => {
   select([card, { ...credit, transaction_type: '입금', description: '가상캐시백상점' }]);
   notify('7원 캐시백');
   assert.deepEqual(states(), ['confirmed', 'pending']);
+});
+
+for (const [field, occurred, received, stored] of [
+  ['notification_at', at + '.001', at, now],
+  ['received_at', at, at + '.001', now],
+  ['server_received_at', at, at, now + 1],
+]) {
+  test('cutoff excludes late ' + field + ' before assigning claims', t => {
+    const { select, notify, states } = fixture(t);
+    select([card]);
+    notify(undefined, undefined, shift(-1), shift(-1), now - 1);
+    notify(undefined, undefined, occurred, received, stored);
+    assert.deepEqual(states({ cutoff: at }), ['confirmed']);
+    assert.deepEqual(states({ cutoff: shift(1) }), ['conflict', 'conflict']);
+    assert.deepEqual(states(), ['conflict', 'conflict']);
+  });
+}
+
+test('historical JSONL imports become available only at server storage time', t => {
+  const { db } = fixture(t);
+  const time = '2020-01-01T00:00:00+09:00';
+  const original = { app: '토스', title: '1,200원 결제', 'subtitle ': '', body, notification_at: time, received_at: time };
+  const before = Date.now();
+  assert.equal(importLines(db, Buffer.from(JSON.stringify(original))).stored, 1);
+  const stored = db.prepare('SELECT server_received_at FROM ledger_notifications').pluck().get();
+  assert.ok(stored >= before && stored <= Date.now());
+  const read = cutoff => reconcile(db, '2020-01', { cutoff }).summary.total;
+  assert.equal(read('2020-01-01T00:00:00'), 0);
+  assert.equal(read(), 1);
+});
+
+for (const description of ['캐시백', '카드 캐시백', '토스뱅크 캐시백']) {
+  test('ordinary deposit cannot resolve cashback by label alone: ' + description, t => {
+    const { select, notify, read } = fixture(t);
+    select([card, { ...credit, transaction_type: '입금', description }]);
+    notify('7원 캐시백');
+    const [payment, cashback] = read();
+    assert.equal(payment.reconciliation_status, 'confirmed');
+    assert.equal(cashback.reconciliation_status, 'pending');
+    assert.ok(cashback.reasons.includes('cashback_type_missing'));
+    assert.deepEqual(cashback.post_review_reasons, ['cashback_credit_unknown']);
+  });
+}
+
+test('promotion credit requires a card label for automatic confirmation', t => {
+  const { select, notify, states } = fixture(t);
+  select([card, { ...credit, description: '가상 복권 당첨금' }]);
+  notify('7원 캐시백');
+  assert.deepEqual(states(), ['confirmed', 'pending']);
+  select([card, credit], 'toss', month, '30', true);
+  assert.deepEqual(states(), ['confirmed', 'confirmed']);
+});
+
+test('transit promotion remains suggestion only', t => {
+  const { select, notify, states } = fixture(t);
+  select([credit]);
+  select([{ ...salad, transaction_type: '수입', description: '카드 캐시백', amount: 7 }], 'banksalad');
+  notify('7원 캐시백', transit);
+  assert.deepEqual(states(), ['suggested']);
+});
+
+test('a matched income label cannot turn a generic deposit into cashback', t => {
+  const { select, notify, states } = fixture(t);
+  select([card, { ...credit, transaction_type: '입금' }]);
+  select([{ ...salad, transaction_type: '수입', description: '카드 캐시백', amount: 7 }], 'banksalad');
+  notify('7원 캐시백');
+  assert.deepEqual(states(), ['confirmed', 'pending']);
+});
+
+test('contradictory promotion labels across sources block automatic credit', t => {
+  const { select, notify, states } = fixture(t);
+  select([card, credit]);
+  select([{ ...salad, transaction_type: '수입', description: '가상 복권 당첨금', amount: 7 }], 'banksalad');
+  notify('7원 캐시백');
+  assert.deepEqual(states(), ['confirmed', 'conflict']);
 });
