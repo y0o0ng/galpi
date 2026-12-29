@@ -369,3 +369,58 @@ test('manual payment identity supplements only a qualifying unclassified bank de
   cancel(d, now + 2000);
   assert.equal(spending(db, month, { now: now + 2000 }).summary.net_expense, 0);
 });
+
+const minuteCredit = { ...credit, occurred_kst: at.slice(0, 16) };
+
+for (const [reason, row] of [
+  ['credit_before_payment', { ...credit, occurred_kst: shift(-60).slice(0, 16) }],
+  ['credit_balance_mismatch', { ...minuteCredit, balance: 8 }],
+]) {
+  for (const action of ['approve', 'link']) {
+    test(action + ' rejects minute credit with ' + reason, t => {
+      const { select, notify, call, read, search, pair } = fixture(t);
+      select([card, row]);
+      notify('7원 캐시백');
+      assert.equal(read()[1].reconciliation_status, 'suggested');
+      assert.throws(() => call(action, pair(1)), new RegExp(reason));
+      assert.equal(search(1, { amount: 7 })[0].reason, reason);
+      assert.deepEqual(call('decision-history'), []);
+    });
+  }
+}
+
+test('overlapping minute does not imply earlier credit, but replacement can prove it', t => {
+  const { select, replace, notify, call, read, pair } = fixture(t);
+  select([{ ...card, occurred_kst: shift(59) }, minuteCredit]);
+  notify('7원 캐시백', body, shift(59));
+  call('approve', pair(1));
+  assert.equal(read()[1].confirmation_source, 'manual');
+  assert.equal(read()[1].candidates[0].delta_seconds, null);
+  replace([{ ...card, occurred_kst: shift(60) }, minuteCredit]);
+  assert.equal(read()[0].confirmation_source, 'automatic');
+  const [d] = call('decisions');
+  assert.equal(d.restored, true);
+  assert.equal(d.status, 'review');
+  assert.ok(read()[1].reasons.includes('credit_before_payment'));
+  assert.equal(read()[1].post_review_status, 'pending_reconciliation');
+});
+
+test('a possible intervening row in the credit minute prevents false balance contradictions', t => {
+  const { select, replace, notify, call, read, pair } = fixture(t);
+  const rows = [card, { ...minuteCredit, balance: 8 }];
+  select([...rows, { ...credit, amount: 1, balance: 1, occurred_kst: shift(20) }]);
+  notify('7원 캐시백');
+  call('link', pair(1));
+  assert.ok(read()[1].candidates[0].blockers.includes('intervening_transaction'));
+  replace(rows);
+  assert.equal(call('decisions')[0].status, 'review');
+  assert.ok(read()[1].reasons.includes('credit_balance_mismatch'));
+});
+
+test('precise payment and separate credit still confirm automatically', t => {
+  const { select, notify, read } = fixture(t);
+  select([card, { ...credit, occurred_kst: shift(1) }]);
+  notify('7원 캐시백');
+  assert.deepEqual(read().map(r => r.confirmation_source), ['automatic', 'automatic']);
+  assert.equal(read()[1].post_review_status, null);
+});
