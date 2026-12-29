@@ -207,3 +207,43 @@ test('CLI masks names and references, uses routes, and keeps historical dismissa
   assert.equal(analyze(db, { now: now + 1 }).recommendations.length, 0);
   assert.equal(dismissed(db, { cutoff: '2032-04-01T00:00:00' }).length, 0);
 });
+
+test('a variable bill on the fifth leaves an independent fixed subscription on the 25th', t => {
+  const { db, account_id, select, read, act } = fixture(t);
+  recurring.write(db, 'set', { month: periods[3], name: merchant, category: '기타',
+    account_id, kind: 'variable', due_day: 5, rule: { description: merchant } }, { now });
+  for (const i of [1, 2, 3]) select(i, [[500 + i, 5], [1200, 25, merchant + '_KCP']]);
+  const { recommendations } = read();
+  assert.deepEqual(recommendations.map(p => [p.kind, p.due_day, p.months]), [['fixed', 25, 3]]);
+  const [p] = recommendations;
+  act('reject', p);
+  assert.equal(read().recommendations.length, 0);
+  act('restore', p);
+  act('approve', p);
+  assert.equal(read().recommendations.length, 0);
+  for (const i of [1, 2, 3]) {
+    assert.deepEqual(payments.summary(db, periods[i], { now }).items.map(r => r.paid_amount), [500 + i, 1200]);
+  }
+});
+
+test('variable definition suppresses matching dates and holds partial overlap', t => {
+  const { db, account_id, select, read } = fixture(t);
+  recurring.write(db, 'set', { month: periods[0], name: merchant, category: '기타',
+    account_id, kind: 'variable', due_day: 5 }, { now });
+  select(1, [[1200, 10]]);
+  select(2, [[1200, 5]]);
+  assert.equal(read().recommendations.length, 0);
+  assert.equal(read().held.length, 0);
+  select(2, [[1200, 14]], true);
+  assert.equal(read().recommendations.length, 0);
+  assert.equal(read().held[0].reason, 'variable_date_overlap');
+});
+
+test('a payment already claimed by an exact variable rule stays unavailable regardless of date', t => {
+  const { db, account_id, select, read } = fixture(t);
+  recurring.write(db, 'set', { month: periods[2], name: merchant, category: '기타',
+    account_id, kind: 'variable', due_day: 5, rule: { description: merchant } }, { now });
+  for (const i of [1, 2]) select(i, [[1200, 25]]);
+  assert.equal(read().recommendations.length, 0);
+  assert.equal(payments.summary(db, periods[1], { now }).items[0].status, 'paid');
+});
