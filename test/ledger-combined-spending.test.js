@@ -311,3 +311,68 @@ test('category totals include canonical refunds, supplemented and provisional pa
   assert.equal(summary.by_category.find(x => x.category === '교통').gross_expense, 1200);
   assert.equal(summary.by_category.find(x => x.category === '카페').gross_expense, 1200);
 });
+
+const withPoints = note => click.replace('보너스 포인트 적립 가능', note);
+
+for (const note of ['포인트 적립 가능', '보너스 포인트 적립 완료', '포인트가 적립됐어요', '보너스 포인트 적립',
+  '포인트 사용 가능 안내', '포인트 적립 완료 및 포인트 사용 가능']) {
+  test('one-click spending survives reward or availability notice: ' + note, t => {
+    const { notify, read } = fixture(t);
+    notify('15,800원 결제 완료', withPoints(note));
+    const r = read();
+    assert.equal(r.summary.provisional, 15800);
+    assert.equal(r.summary.net_expense, 15800);
+    assert.equal(r.notifications.length, 1);
+    assert.deepEqual(r.reviews, []);
+  });
+}
+
+test('actual use, deduction and full points payments add no cash spending', t => {
+  const { notify, read } = fixture(t);
+  for (const note of ['포인트로 결제', '포인트 사용 완료', '포인트가 차감됐어요', '포인트 전액 결제']) {
+    notify('1,200원 결제 완료', withPoints(note));
+  }
+  const r = read();
+  assert.equal(r.summary.net_expense, 0);
+  assert.deepEqual(r.notifications.map(item => item.reason), Array(4).fill('points'));
+});
+
+test('mixed funding requires review without overriding or supplementing canonical spending', t => {
+  const { notify, select, read } = fixture(t);
+  notify('1,200원 결제 완료', withPoints('현금과 포인트 복합 결제'));
+  for (const rows of [null, [out], [card]]) {
+    if (rows) select(rows, 'toss', month, '30', rows[0] === card);
+    const r = read();
+    assert.equal(r.summary.net_expense, rows?.[0] === card ? 1200 : 0);
+    assert.equal(r.summary.supplemented, 0);
+    assert.equal(r.reviews.length, 1);
+    assert.ok(r.reviews[0].reasons.includes('cash_amount_unknown'));
+  }
+});
+
+test('cash and points breakdown is held even without an explicit mixed-payment label', t => {
+  const { notify, read } = fixture(t);
+  notify('1,200원 결제 완료', withPoints('현금 900원 + 포인트 300원 사용'));
+  const r = read();
+  assert.equal(r.summary.provisional, 0);
+  assert.equal(r.reviews[0].reason, 'cash_amount_unknown');
+});
+
+test('reward notice allows supplementation, then existing expense wins', t => {
+  const { notify, select, read } = fixture(t);
+  select([out]);
+  select([label], 'banksalad');
+  notify('1,200원 결제 완료', withPoints('포인트 적립 완료'));
+  assert.equal(read().summary.supplemented, 1200);
+  const r = read({ routes });
+  assert.equal(r.summary.net_expense, 1200);
+  assert.equal(r.summary.duplicates_prevented.count, 1);
+});
+
+test('merchant names containing points wording do not suppress card or one-click payments', t => {
+  const { notify, read } = fixture(t);
+  notify('7원 캐시백', body.replace('가상점', '포인트사용상점'));
+  notify('1,200원 결제 완료', click.replace('가상철도', '포인트결제센터'));
+  assert.equal(read().summary.provisional, 2400);
+  assert.equal(read().notifications.length, 3);
+});
