@@ -120,7 +120,7 @@ test('KST leap day, month start, past and future use inclusive days', t => {
   assert.equal(days('2032-02-29T23:59:59').daily_available, 1000);
   assert.equal(days('2032-03-01T00:00:00').remaining_days, 0);
   assert.equal(days('2032-03-01T00:00:00').daily_available, null);
-  assert.equal(read().recurring_expense_forecast, null);
+  assert.equal(read().recurring_expense_forecast, 0);
 });
 
 test('CLI migrates, masks free labels and IDs, and queries without changing the file', t => {
@@ -134,7 +134,7 @@ test('CLI migrates, masks free labels and IDs, and queries without changing the 
     if (m.version >= 50) m.up(db);
     db.prepare('INSERT INTO schema_version VALUES (?,?)').run(m.version, m.name);
   }
-  assert.equal(runDatabaseMigrations(db).currentVersion, 61);
+  assert.equal(runDatabaseMigrations(db).currentVersion, 62);
   assert.deepEqual(runDatabaseMigrations(db).applied, []);
   db.close();
   function cli(name, input, ...args) {

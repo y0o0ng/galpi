@@ -1144,5 +1144,77 @@ remaining은 배정액에서 순지출을 뺀 값이고 over_budget은 초과분
 
 KST 기준 오늘을 포함한 남은 일수로 음수가 아닌 잔여액을 나누고 원 단위로 내린다.
 미래 월은 전체 일수, 지난 월은 0일이다. 지난 월 또는 예산 미설정이면 daily_available은 null이다.
-정기지출 예상액(recurring_expense_forecast)은 Phase 7-2 전까지 null이며 차감하지 않는다.
+정기지출 예상액(recurring_expense_forecast) 차감은 아래 Phase 7-2A 계약을 따른다.
 기존 정본 교체·계좌 설정의 과거 복원 한계는 통합 소비와 같다.
+
+## Phase 7-2A — 월별 정기지출과 납부 확인 (v62)
+
+### 설정 및 판정 이력
+
+`ledger_recurring_events` 한 표에 정의·종료·월별 예외·건너뛰기·직접 연결·해제 이력을
+추가한다. recurring_id는 정기지출 식별자이고 id는 변경 이력 식별자다. 자동 판정과
+평균은 저장하지 않는다. 조회 시점까지의 이력을 recorded_at(Unix 밀리초), id 순으로
+읽는다. 같은 적용 월에서는 마지막 변경이 우선하며 다음 적용 월의 정의는 유지된다.
+기본 조회는 now 이하, 명시적 --cutoff는 KST YYYY-MM-DDTHH:mm:ss의 초 시작까지 포함한다.
+기존 정본 교체 및 계좌 설정의 과거 복원 한계는 그대로다.
+
+### CLI
+
+쓰기 명령은 JSON 객체 하나를 보호된 표준입력에서 읽는다. 다음은 가상 입력이다.
+
+```bash
+node scripts/ledger.js recurring-set < recurring.json
+node scripts/ledger.js recurring-override < bill.json
+node scripts/ledger.js recurring-skip < skip.json
+node scripts/ledger.js recurring-end < end.json
+node scripts/ledger.js recurring-list 2032-04
+node scripts/ledger.js recurring-history
+node scripts/ledger.js recurring-summary 2032-04
+node scripts/ledger.js recurring-summary 2032-04 --cutoff 2032-04-15T12:00:00 --routes-stdin < routes.json
+node scripts/ledger.js recurring-link < link.json
+node scripts/ledger.js recurring-unlink < unlink.json
+node scripts/ledger.js budget-summary 2032-04
+```
+
+| 파일 | 예시 |
+|---|---|
+| recurring.json | `{"name":"가상 요금","kind":"variable","category":"공과금","amount":30000,"due_day":31,"month":"2032-04","end_month":"2033-03","account_id":1,"rule":{"description":"가상요금"},"memo":"고지 확인"}` |
+| bill.json | `{"recurring_id":1,"month":"2032-04","amount":28000,"due_day":22}` |
+| skip.json | `{"recurring_id":1,"month":"2032-04","skipped":true}` |
+| end.json | `{"recurring_id":1,"month":"2032-09"}` |
+| link.json | `{"recurring_id":1,"month":"2032-04","target_key":"notification:41:payment"}` |
+| unlink.json | `{"recurring_id":1,"month":"2032-04"}` |
+
+- set은 ID 생략 시 새 항목을 만든다. 변경은 기존 recurring_id와 전체 정의를 전달한다.
+  month부터 적용하고 선택한 end_month까지 포함한다. end의 month는 처음 적용하지 않을 월이다.
+  account_id, rule, memo, end_month는 선택이다. 금액은 0 이상인 안전 정수다.
+- override는 그 달만의 금액과 예정일을 대체한다. 두 필드를 모두 생략하면 원래대로 돌아간다.
+  skip은 해당 월만 건너뛰고 skipped=false로 취소한다. 건너뛰는 동안 연결은 적용하지 않는다.
+- list와 history도 --cutoff를 받는다. summary에서 payments의 target_key를 확인하고
+  link에 전달한다. 연결 변경은 먼저 unlink한다. 해제 뒤에는 자동 조건을 다시 평가한다.
+  연결 요청의 routes는 선택적인 기존 결제 경로 규칙 배열이다. CLI는 이름·메모·계좌·규칙·
+  원본 복원 필드를 출력하지 않으며 자유 입력 카테고리는 출력별 순번으로 가린다.
+
+### 월별 계산
+
+- 1~31일 중 해당 월에 없는 날은 말일로 맞춘다. 예정일 당일까지 scheduled,
+  KST 다음 날부터 overdue다. 지나간 예정액도 유지한다. skipped와 paid는 예상 합계에서 뺀다.
+- fixed는 등록액이 필요하다. variable은 월별 고지액, 기본 직접 입력액, 대상 월 직전
+  3개 완료 월의 같은 ID 납부 확인액 평균 순이다. 평균은 원 단위 반올림한다. 한 달이라도
+  미확인·건너뛰기·미완료라면 평균은 미확인이다. estimate_source와 previous_payments로
+  근거를 확인한다. 납부액은 실제로 연결된 지출의 양수 금액이다.
+- spending의 실제 총지출에 포함된 정본과 임시 결제만 연결한다. 정본 자동 연결은 등록한
+  출금 계좌와 description의 정확한 일치, 월내 양방향 유일성이 필요하다. 고정형은 예상액도
+  일치해야 한다. 예정일과 금액으로 거래를 추론하지 않는다. 계좌를 확인할 수 없는 임시
+  소비는 직접 연결만 가능하다. 등록 규칙과 일치하나 근거가 부족하거나 후보 경쟁·관계
+  충돌이 있으면 review로 보류한다. 규칙이 없으면 사용자가 직접 연결한다.
+- 직접 연결은 쓰기 트랜잭션에서 기존 점유와 보호 관계를 검사한다. 정본은 decision-identity의
+  capture/resolver로 양쪽 원본의 유일성과 계좌를 재검증한다. 임시 거래는 파생 ID로
+  확정 대조된 같은 월의 정본 소비를 따라간다. 누락·중복·다른 월 귀속은 재검토한다.
+- budget-summary의 remaining은 기존 순지출 차감 결과다. recurring_expense_forecast는
+  미납 예상액이고 available_after_recurring은 remaining에서 이를 한 번 뺀 값이다.
+  daily_available은 이 값의 음수 부분만 0으로 제한한 뒤 남은 일수로 나눠 내린다.
+  미설정 예산이나 과거 월의 하루 사용 가능액은 null이다. 예상 미확인 또는 연결 검토가 있으면
+  예정액 합계와 차감 후 금액 및 하루 사용 가능액은 null이다. recurring.known은 검토 중인
+  금액도 포함한 산출 가능 소계이고 unknown과 review는 항목 ID 목록이다. 등록 항목이 없으면
+  예정액은 0이다. 실제 소비·정본 분류·대조 결과·카테고리 배정은 변경하지 않는다.

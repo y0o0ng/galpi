@@ -28,10 +28,16 @@ const { cleanup } = require('../lib/ledger/notifications/retention');
 const { summary } = require('../lib/ledger/notifications/store');
 const { importLines } = require('../lib/ledger/notifications/import');
 
+const recurring = require('../lib/ledger/recurring-expenses');
+const payments = require('../lib/ledger/recurring-payments');
 const budgets = require('../lib/ledger/budgets');
 const { isKnownCategory } = require('../lib/ledger/notifications/categories');
 
 const inputs = new Map([
+  ...['set','end','override','skip'].map(action =>
+    ['recurring-' + action, (db, data) => recurring.write(db, action, data)]),
+  ...['link','unlink'].map(action =>
+    ['recurring-' + action, (db, data) => payments.write(db, action, data)]),
   ...['set', 'cancel', 'transfer'].map(action =>
     ['budget-' + action, (db, data) => budgets.write(db, action, data)]),
   ['decision-classify', (db, data) => decisions.save(db, 'classify', data, classifyMonth)],
@@ -57,19 +63,22 @@ function notificationAction(command) {
 }
 
 function budgetQuery(db, command, args) {
-  const month = command === 'budget-history' ? null : budgets.monthKey(args.shift());
+  const month = command.endsWith('-history') ? null : budgets.monthKey(args.shift());
   const options = {};
   if (args[0] === '--cutoff') {
     args.shift();
     if (!args.length) throw new TypeError();
     options.cutoff = args.shift();
   }
-  if (command === 'budget-summary' && args[0] === '--routes-stdin') {
+  if (command.endsWith('-summary') && args[0] === '--routes-stdin') {
     args.shift();
     options.routes = input();
     if (!Array.isArray(options.routes)) throw new TypeError();
   }
   if (args.length) throw new TypeError();
+  if (command === 'recurring-history') return recurring.history(db, options);
+  if (command === 'recurring-list') return recurring.list(db, month, options);
+  if (command === 'recurring-summary') return payments.summary(db, month, options);
   if (command === 'budget-history') return budgets.history(db, options);
   if (command === 'budget-list') return budgets.list(db, month, options);
   return require('../lib/ledger/budget-summary').summary(db, month, options);
@@ -78,7 +87,7 @@ function budgetQuery(db, command, args) {
 function budgetOutput(data) {
   const labels = new Map();
   return JSON.stringify(data, (key, value) => {
-    if (key === 'request_id') return undefined;
+    if (['request_id','name','account_id','memo','rule','target'].includes(key)) return undefined;
     if (!['category', 'destination'].includes(key) || !value || value === '미분류' || isKnownCategory(value)) return value;
     if (!labels.has(value)) labels.set(value, '분류 ' + (labels.size + 1));
     return labels.get(value);
@@ -86,7 +95,7 @@ function budgetOutput(data) {
 }
 
 function execute(db, command, args) {
-  if (['budget-list', 'budget-history', 'budget-summary'].includes(command)) return budgetQuery(db, command, args);
+  if (['budget-list', 'budget-history', 'budget-summary', 'recurring-list', 'recurring-history', 'recurring-summary'].includes(command)) return budgetQuery(db, command, args);
   const action = notificationAction(command);
   if (notificationDecisions.commands.has(action)) {
     return notificationDecisions.run(db, action, input(action === 'decisions' || action === 'decision-history'));
@@ -214,7 +223,7 @@ function main([command, ...args]) {
 
 try {
   const result = main(process.argv.slice(2));
-  console.log(process.argv[2]?.startsWith('budget-') ? budgetOutput(result) : JSON.stringify(result, null, 2));
+  console.log(/^(budget|recurring)-/.test(process.argv[2]) ? budgetOutput(result) : JSON.stringify(result, null, 2));
 } catch (error) {
   console.error(error.code || error instanceof TypeError ? 'DB 스키마와 입력값을 확인해 줘.' : error.message);
   process.exitCode = 1;
