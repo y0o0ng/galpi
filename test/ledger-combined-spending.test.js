@@ -45,11 +45,16 @@ function fixture(t, file = ':memory:') {
       assert.equal(result.summary.by_category.reduce((n, c) => n + c[field], 0),
         field === 'refund' ? result.summary.canonical.refund : result.summary[field]);
     }
+    const budget = budgetSummary(db, period, { now: now + 4 * 86400000, ...options });
+    assert.equal(budget.net_expense, result.summary.net_expense);
+    assert.deepEqual(budget.categories.map(c => [c.category, c.net_expense]),
+      result.summary.by_category.map(c => [c.category, c.net_expense]));
     return result;
   };
   return { db, account, notify, select, read };
 }
 
+const { summary: budgetSummary } = require('../lib/ledger/budget-summary');
 const { spending } = require('../lib/ledger/notifications/combined-spending');
 const { statistics } = require('../lib/ledger/statistics');
 const managed = require('../lib/ledger/managed-assets');
@@ -375,4 +380,36 @@ test('merchant names containing points wording do not suppress card or one-click
   notify('1,200원 결제 완료', click.replace('가상철도', '포인트결제센터'));
   assert.equal(read().summary.provisional, 2400);
   assert.equal(read().notifications.length, 3);
+});
+
+test('category overspend never double counts, borrows or omits unbudgeted spending', t => {
+  const { db, notify, select } = fixture(t);
+  const set = (amount, category) => require('../lib/ledger/budgets').write(db, 'set',
+    { month, scope: 'default', mode: 'manual', amount, category }, { now });
+  set(5000);
+  set(500, '카페');
+  set(1000, '교통');
+  notify(undefined, body.replace('가상점', '스타벅스'));
+  notify(undefined, body, shift(1));
+  const read = () => budgetSummary(db, month, { now: now + 2000 });
+  const result = read();
+  assert.equal(result.remaining, 2600);
+  assert.equal(result.unallocated, 3500);
+  assert.equal(result.categories.find(c => c.category === '카페').remaining, -700);
+  assert.equal(result.categories.find(c => c.category === '카페').usage_percent, 240);
+  assert.equal(result.categories.find(c => c.category === '교통').remaining, 1000);
+  assert.equal(result.categories.find(c => c.category === '미분류').amount, null);
+  select([{ ...card, description: '스타벅스' }, { ...card, occurred_kst: shift(1) }]);
+  assert.equal(read().remaining, 2600);
+});
+
+test('net refunds increase remaining budget and retain negative category spending', t => {
+  const { db, select } = fixture(t);
+  require('../lib/ledger/budgets').write(db, 'set',
+    { month, scope: 'default', mode: 'manual', amount: 0 }, { now });
+  select([{ ...salad, amount: 30, category: '기타' }], 'banksalad');
+  const result = budgetSummary(db, month, { now });
+  assert.equal(result.net_expense, -30);
+  assert.equal(result.remaining, 30);
+  assert.equal(result.categories[0].net_expense, -30);
 });

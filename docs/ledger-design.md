@@ -1081,3 +1081,68 @@ Phase 5-3의 capture와 resolver로 최초 참조와 매핑을 검사한다. 정
   같은 계좌의 다른 거래가 두 구간 사이에 있었을 가능성이 없으면 시각 정밀도와 관계없이
   결제 직후 잔액과 캐시백 입금 후 잔액의 모순을 검사한다. 모순이 확인된 기존 판정은
   이력을 유지하고 재검토로 돌린다. 분 단위 자동 추천과 독립 교통 캐시백 정책은 유지한다.
+
+## Phase 7-1 — 월 소비 예산과 카테고리 배정 (v61)
+
+### 설정과 이력
+
+`ledger_budget_events`는 설정·해제·이동을 추가 기록한다. 적용 월(month)과 기록 시각
+(recorded_at, Unix 밀리초)을 분리한다. 같은 밀리초의 변경은 id 순서로 적용한다.
+기본값(default)은 조회 월 이하에서 가장 늦은 적용 월의 설정을 쓴다. 해당 시작 월부터
+다음 기본 변경 전까지 반복하며 기본 해제도 같은 방식으로 중단한다. 월별 예외(override)는
+해당 월 전체에서 우선하고 해제하면 기본값으로 복귀한다. 전체와 각 카테고리는 독립적이다.
+동일 설정이나 해제의 재시도는 이력을 추가하지 않는다.
+
+통합 소비의 카테고리 이름을 그대로 키로 사용한다. category를 생략하면 전체 예산이다.
+manual은 amount, 전체 예산의 calculated는 expected_income에서 savings_goal을 뺀 금액을
+사용한다. 입력액은 0 이상인 원화 안전 정수다. 실제 입금 및 저축 실적은 계산에 쓰지 않는다.
+계산 부족액은 음수로 유지한다. 미설정은 null이며 0원과 구분한다.
+
+이동은 한 행에 출발·도착과 양의 이동액을 함께 기록한다. 지정 월의 기본 또는 예외 배정에만
+증감을 적용한다. 미설정 목적지는 0원에서 시작한다. 출발 배정이 음수가 되면 거부한다.
+이동 뒤 설정을 변경해도 해당 월의 이동은 유지하며 이후 월의 기존 이동까지 검증한다.
+잔여 소비 한도는 음수여도 된다. 등록은 즉시 쓰기 트랜잭션 안에서 처리한다.
+request_id는 이동마다 새로 정하고 재시도 시 유지한다. 같은 ID로 다른 이동을 요청하면 거부한다.
+
+### CLI
+
+등록 명령은 보호된 표준입력에서 JSON 객체 하나를 읽는다. 아래 값은 가상 예시다.
+
+```bash
+node scripts/ledger.js budget-set < default.json
+node scripts/ledger.js budget-set < cafe.json
+node scripts/ledger.js budget-set < override.json
+node scripts/ledger.js budget-cancel < cancel.json
+node scripts/ledger.js budget-transfer < move.json
+node scripts/ledger.js budget-list 2032-04
+node scripts/ledger.js budget-history
+node scripts/ledger.js budget-summary 2032-04
+node scripts/ledger.js budget-summary 2032-04 --cutoff 2032-04-15T12:00:00 --routes-stdin < routes.json
+```
+
+| 파일 | 표준입력 예시 |
+|---|---|
+| default.json | `{"scope":"default","month":"2032-04","mode":"calculated","expected_income":2000000,"savings_goal":800000}` |
+| cafe.json | `{"scope":"default","month":"2032-04","category":"카페","mode":"manual","amount":80000}` |
+| override.json | `{"scope":"override","month":"2032-04","mode":"manual","amount":1100000}` |
+| cancel.json | `{"scope":"override","month":"2032-04"}` |
+| move.json | `{"month":"2032-04","from":"카페","to":"교통","amount":10000,"request_id":"move-01"}` |
+
+list는 지정 월의 적용 설정, history는 전체 변경 기록을 반환한다. 세 조회 명령은 읽기 전용이며
+선택적인 --cutoff에 KST 초 단위 시각을 받는다. 해당 초 시작까지 기록된 설정과 이동만 쓴다.
+기본 조회에는 now의 밀리초를 유지한다. summary의 --routes-stdin은 기존 결제 경로 배열을 받는다.
+CLI는 자유 입력 카테고리를 출력별 순번으로 가리고 이동 요청 ID는 출력하지 않는다.
+
+### 소비와 잔여 예산
+
+같은 읽기 트랜잭션에서 spending의 summary.net_expense와 by_category별 net_expense만 사용한다.
+총액에서 카테고리 배정을 차감하지 않는다. 예산 없는 카테고리 소비도 포함한다. 환불로 순지출이
+음수이면 잔여액이 증가한다. setting에 출처와 event_id, transfer_ids를 제공한다.
+remaining은 배정액에서 순지출을 뺀 값이고 over_budget은 초과분이다. usage_percent는
+양수 예산에서만 백분율로 계산한다. allocation_difference는 전체 예산에서 배정 합계를 뺀 값이며
+양수분은 unallocated, 음수분의 크기는 overallocated로 제공한다. 자동 재배분은 없다.
+
+KST 기준 오늘을 포함한 남은 일수로 음수가 아닌 잔여액을 나누고 원 단위로 내린다.
+미래 월은 전체 일수, 지난 월은 0일이다. 지난 월 또는 예산 미설정이면 daily_available은 null이다.
+정기지출 예상액(recurring_expense_forecast)은 Phase 7-2 전까지 null이며 차감하지 않는다.
+기존 정본 교체·계좌 설정의 과거 복원 한계는 통합 소비와 같다.
