@@ -28,12 +28,16 @@ const { cleanup } = require('../lib/ledger/notifications/retention');
 const { summary } = require('../lib/ledger/notifications/store');
 const { importLines } = require('../lib/ledger/notifications/import');
 
+const recommendations = require('../lib/ledger/recurring-recommendations');
+const recommendationDecisions = require('../lib/ledger/recurring-recommendation-decisions');
 const recurring = require('../lib/ledger/recurring-expenses');
 const payments = require('../lib/ledger/recurring-payments');
 const budgets = require('../lib/ledger/budgets');
 const { isKnownCategory } = require('../lib/ledger/notifications/categories');
 
 const inputs = new Map([
+  ...['approve','reject','restore'].map(action =>
+    ['recurring-' + action, (db, data) => recommendationDecisions.write(db, action, data)]),
   ...['set','end','override','skip'].map(action =>
     ['recurring-' + action, (db, data) => recurring.write(db, action, data)]),
   ...['link','unlink'].map(action =>
@@ -63,19 +67,22 @@ function notificationAction(command) {
 }
 
 function budgetQuery(db, command, args) {
-  const month = command.endsWith('-history') ? null : budgets.monthKey(args.shift());
+  const patternQuery = ['recurring-recommendations','recurring-dismissed'].includes(command);
+  const month = patternQuery || command.endsWith('-history') ? null : budgets.monthKey(args.shift());
   const options = {};
   if (args[0] === '--cutoff') {
     args.shift();
     if (!args.length) throw new TypeError();
     options.cutoff = args.shift();
   }
-  if (command.endsWith('-summary') && args[0] === '--routes-stdin') {
+  if ((command.endsWith('-summary') || command === 'recurring-recommendations') && args[0] === '--routes-stdin') {
     args.shift();
     options.routes = input();
     if (!Array.isArray(options.routes)) throw new TypeError();
   }
   if (args.length) throw new TypeError();
+  if (command === 'recurring-recommendations') return recommendations.analyze(db, options);
+  if (command === 'recurring-dismissed') return recommendations.dismissed(db, options);
   if (command === 'recurring-history') return recurring.history(db, options);
   if (command === 'recurring-list') return recurring.list(db, month, options);
   if (command === 'recurring-summary') return payments.summary(db, month, options);
@@ -87,7 +94,7 @@ function budgetQuery(db, command, args) {
 function budgetOutput(data) {
   const labels = new Map();
   return JSON.stringify(data, (key, value) => {
-    if (['request_id','name','account_id','memo','rule','target'].includes(key)) return undefined;
+    if (['request_id','name','account_id','memo','rule','target','merchant','description','pattern_key'].includes(key)) return undefined;
     if (!['category', 'destination'].includes(key) || !value || value === '미분류' || isKnownCategory(value)) return value;
     if (!labels.has(value)) labels.set(value, '분류 ' + (labels.size + 1));
     return labels.get(value);
@@ -95,7 +102,8 @@ function budgetOutput(data) {
 }
 
 function execute(db, command, args) {
-  if (['budget-list', 'budget-history', 'budget-summary', 'recurring-list', 'recurring-history', 'recurring-summary'].includes(command)) return budgetQuery(db, command, args);
+  if (['budget-list', 'budget-history', 'budget-summary', 'recurring-list', 'recurring-history',
+    'recurring-summary', 'recurring-recommendations', 'recurring-dismissed'].includes(command)) return budgetQuery(db, command, args);
   const action = notificationAction(command);
   if (notificationDecisions.commands.has(action)) {
     return notificationDecisions.run(db, action, input(action === 'decisions' || action === 'decision-history'));

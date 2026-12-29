@@ -1218,3 +1218,60 @@ node scripts/ledger.js budget-summary 2032-04
   예정액 합계와 차감 후 금액 및 하루 사용 가능액은 null이다. recurring.known은 검토 중인
   금액도 포함한 산출 가능 소계이고 unknown과 review는 항목 ID 목록이다. 등록 항목이 없으면
   예정액은 0이다. 실제 소비·정본 분류·대조 결과·카테고리 배정은 변경하지 않는다.
+
+## Phase 7-2B — 반복 소비에 근거한 정기지출 추천 (v63)
+
+### 조회와 근거
+
+KST 조회 월 직전 6개 달을 최신 월부터 검사한다. 명시한 cutoff는 해당 초 시작까지,
+기본 시점은 now 밀리초까지 적용한다. 기존 통합 소비와 동일한 경로 규칙을 사용한다.
+정본 교체 이력과 계좌 설정을 과거 시점 그대로 복원하지 못하는 기존 제약은 유지한다.
+
+- spending의 실제 지출 중 계좌와 원본이 확인된 expense만 쓴다. 단독 임시 소비,
+  미분류 보완, 환불·저축·이체·충전, 제외·검토·보호 관계, 납부 점유 원본은 제외한다.
+  카테고리로 배제하지 않는다. 계좌와 normalizeMerchant로 정규화한 적요를 묶고,
+  거래처가 비거나 결제대행사 등 일반 명칭만 남으면 보류한다.
+- 가장 최근 완료 월이 반드시 포함된다. 고정형은 동일 금액 2개월 이상, 변동형은
+  해당 계좌와 거래처에서 매월 단 한 건씩 3개월 이상 연속해야 한다. 다른 거래를
+  제외한 결과 한 건만 남은 달도 변동형 근거로 사용하지 않는다. 빈 달은 건너뛰지 않는다.
+- 예정일 1~31일을 각각 모든 달에 고정해 적용한다. 각 달의 말일로 보정한 뒤 ±5일
+  양끝을 포함한다. 같은 원본 조합의 가능한 예정일을 모으고 긴 연속 구간을 우선한다.
+  실제 말일은 31일로 보고 관측일의 상위 중앙값이 가능하면 사용하며, 아니면 가능한
+  예정일의 상위 중앙값을 제안한다. 동일 집합은 고정형 우선이다. 월내 후보 중복은
+  ambiguous_month, 서로 다른 패턴의 원본 공유는 shared_transaction으로 held에 남긴다.
+- recommendations는 계좌·거래처 근거, 유형, 시작·최근 월, 개월 수, 예상액, 예정일,
+  월별 금액·결제일·원본 참조 키를 제공한다. 변동형은 7-2A의 직전 3개월 평균을 쓴다.
+  등록된 정의 및 유효 승인과 같은 패턴은 다시 제안하지 않는다.
+
+### CLI와 사용자 판정
+
+```bash
+node scripts/ledger.js recurring-recommendations
+node scripts/ledger.js recurring-recommendations --cutoff 2032-04-01T00:00:00 --routes-stdin < routes.json
+node scripts/ledger.js recurring-approve < approval.json
+node scripts/ledger.js recurring-reject < decision.json
+node scripts/ledger.js recurring-dismissed
+node scripts/ledger.js recurring-restore < decision.json
+```
+
+조회는 읽기 전용이다. dismissed도 --cutoff를 지원한다. CLI는 계좌·상호·원본 적요를
+출력하지 않고 카테고리는 기존 방식으로 가린다. 원본 참조는 target_key를 사용한다.
+쓰기 입력은 보호된 표준입력 JSON 객체다. 다음 예시의 recommendation_id는 실제 조회
+결과의 키로 대체한다. 복구할 때는 dismissed에 표시된 최초 거절 키를 사용한다.
+
+```json
+{"recommendation_id":"조회한 추천 키","name":"가상 구독","category":"구독","due_day":20,"rule":{"description":"가상서비스_KCP"}}
+```
+
+승인은 이름·카테고리·예정일을 생략하면 제안값을 사용한다. rule은 명시적으로 확인한
+과거 원본 적요 한 개만 받는다. 생략하면 미래 자동 납부 규칙을 만들지 않는다.
+거절·복구는 recommendation_id만 필요하다. 조회 시 경로 규칙을 사용했다면 승인·거절
+입력의 routes에 같은 배열을 넣는다. 승인 직전 현재 후보와 원본 키를 다시 계산한다.
+7-2A의 set과 월별 link를 하나의 즉시 쓰기 트랜잭션에서 실행한다. 첫 확인 월부터
+반복하며 변동형의 기본 금액은 비워 둔다. 과거 연결 실패 시 등록 전체를 되돌린다.
+같은 추천 키로 재승인해도 정의가 늘지 않는다. 이전 cutoff에는 소급 등록이 보이지 않는다.
+
+ledger_recurring_decisions에는 승인·거절·복구 이력과 식별 근거만 기록한다. 추천 목록은
+저장하지 않는다. 거절은 계좌·정규화 거래처·유형·고정형 금액의 해시와 공통 예정일 범위
+겹침으로 식별한다. 분석 월과 가져오기 ID는 이 기준에 포함하지 않는다. 금액 또는 예정일
+범위가 구별되는 독립 구독은 유지한다. 명시적으로 복구하면 현재 자료로 다시 계산한다.
