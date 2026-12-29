@@ -20,6 +20,7 @@ const { reference } = require('../lib/ledger/relations');
 const decisions = require('../lib/ledger/decisions');
 const review = require('../lib/ledger/review');
 
+const notificationDecisions = require('../lib/ledger/notifications/decision-commands');
 const provisional = require('../lib/ledger/notifications/provisional');
 const notificationQueries = new Set(['notification-parse', 'notification-provisional', 'notification-review', 'notification-reconcile']);
 const credentials = require('../lib/ledger/notifications/credentials');
@@ -35,16 +36,26 @@ const inputs = new Map([
   ['managed-add', managed.register], ['managed-record', managed.record], ['managed-rule', managed.rule],
 ]);
 
-function input() {
+function input(optional = false) {
+  if (optional && process.stdin.isTTY) return {};
   if (process.stdin.isTTY) throw new Error('보호된 파일이나 파이프로 JSON을 전달해 줘.');
   try {
-    return JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+    const data = require('node:fs').readFileSync(0, 'utf8');
+    return optional && !data.trim() ? {} : JSON.parse(data);
   } catch {
     throw new Error('JSON 입력 형식을 확인해 줘.');
   }
 }
 
+function notificationAction(command) {
+  return command?.startsWith('notification-') ? command.slice('notification-'.length) : null;
+}
+
 function execute(db, command, args) {
+  const action = notificationAction(command);
+  if (notificationDecisions.commands.has(action)) {
+    return notificationDecisions.run(db, action, input(action === 'decisions' || action === 'decision-history'));
+  }
   if (command === 'notification-reconcile') return require('../lib/ledger/notifications/reconcile').output(db, args[0]);
   if (notificationQueries.has(command)) return provisional.output(db, args[0], command);
   if (inputs.has(command)) {
@@ -152,7 +163,8 @@ function main([command, ...args]) {
       : !args.length || (command === 'notification-import' && args.length === 1 && args[0] === '--dry-run');
     if (!valid) throw new TypeError();
   }
-  const write = ['notification-token-create', 'notification-token-revoke', 'notification-cleanup'].includes(command)
+  const write = notificationDecisions.writes.has(notificationAction(command))
+    || ['notification-token-create', 'notification-token-revoke', 'notification-cleanup'].includes(command)
     || (command === 'notification-import' && !args.length)
     || inputs.has(command) || ['account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry',
     'asset-extract', 'account-exclude', 'account-include', 'snapshot-unlink', 'snapshot-absent', 'snapshot-unconfirm'].includes(command);

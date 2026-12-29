@@ -975,3 +975,101 @@ review의 reviews는 파싱 실패, 대조 후 남은 사유, 추천·충돌, �
 필요한 사유가 있으면 needs_review, 정본 대기 사유만 남으면 pending_reconciliation이다.
 held는 두 상태의 합이고 conflicts는 그중 대조 충돌 건수다. 충전 충돌처럼 post_review_status가
 null인 경우도 포함한다. Phase 5-3 검토함과 6-2A 원래 목록은 별개다.
+
+## Phase 6-3D — 알림과 정본의 사용자 연결 (v60)
+
+동일 거래 연결은 Phase 5-3 경제적 의미 판정과 별개다. 원본 거래·Phase 2 참조·기존 통계는
+수정하지 않는다. 알림별 승인, 직접 연결, 거절 이력만 저장한다. 조회 시 원래 자동 대조와
+유효 판정을 구분하고 같은 정본의 중복 점유, 결제와 캐시백의 관계를 다시 검사한다.
+
+### 로컬 CLI
+
+먼저 notification-reconcile에서 transaction_id와 후보의 target_key를 확인한다.
+target_key는 원본 참조로 만든 불투명한 키다. 출력 순번이나 시트명으로 조립하지 않는다.
+정본 교체 후에는 최신 조회 결과의 키를 사용한다. 아래 예시의 값은 가상이다.
+입력은 소유자만 읽을 수 있는 저장소 외부 파일이나 파이프에서 JSON 한 개로 전달한다.
+
+```bash
+node scripts/ledger.js notification-reconcile 2032-04
+node scripts/ledger.js notification-search < search.json
+node scripts/ledger.js notification-approve < pair.json
+node scripts/ledger.js notification-reject < pair.json
+node scripts/ledger.js notification-link < pair.json
+node scripts/ledger.js notification-decisions
+node scripts/ledger.js notification-decision-history < filter.json
+node scripts/ledger.js notification-decision-cancel < cancel.json
+```
+
+search.json 예시
+
+```json
+{
+  "transaction_id": "notification:41:payment",
+  "from": "2032-03-31",
+  "to": "2032-04-02",
+  "amount": -1200,
+  "direction": "outflow",
+  "account_id": 1,
+  "description": "가상점",
+  "transaction_type": "체크카드결제"
+}
+```
+
+검색 기간과 transaction_id는 필수다. from과 to는 KST 날짜 양끝을 포함하고 여러 달을
+지정할 수 있다. 선택 조건은 부호 포함 정수 금액, inflow 또는 outflow, 로컬 계좌 ID,
+거래명 부분 일치, 거래 유형 정확 일치다. 현재 선택된 정본만 검색한다. Phase 2에서 짝지은
+거래는 주원본 한 건으로 반환한다. 자동 시간 범위 밖의 행도 검색하며 linkable과 reason으로
+연결 가능 여부를 표시한다. 원본 검색어·계좌번호·거래명·시트명·판정 복원 필드는 출력하지 않는다.
+
+pair.json은 다음 모양이다. target_key에는 조회한 64자리 키를 넣는다.
+
+```json
+{"transaction_id":"notification:41:payment","target_key":"<candidate-or-search-key>"}
+```
+
+- approve는 해당 키가 현재 suggested인 경우에만 승인한다. reject는 현재 후보 한 쌍을
+  거절한다. 승인 또는 직접 연결을 해제하려면 먼저 decision-cancel을 사용한다.
+- link는 검색한 정본을 직접 지정한다. 다른 후보로 수동 연결을 변경하려면 최신 id와
+  revision도 함께 넣는다. 기존 수동 연결을 덮어쓰는 새 판정은 허용하지 않는다.
+- decisions는 현재 취소되지 않은 판정의 applied 또는 review 상태와 사유를 반환한다.
+  decision-history는 create, change, cancel 전체 이력을 반환한다. 두 명령은 입력 없이
+  전체를 조회하거나 transaction_id로 한정한다. 이력은 id로도 필터링할 수 있다.
+- cancel.json에는 현재 판정의 id와 revision을 넣는다. 예를 들어
+  `{"id":3,"revision":1}`이다. 거절 취소도 같은 명령을 쓴다. 해제 후에는 나머지 판정과
+  현재 정본으로 다시 계산한다. 이전 자동 결과를 고정해 복구하지 않는다.
+- search, approve, reject, link, decisions의 입력에 기존 간편결제 규칙 배열 routes를
+  선택적으로 지정할 수 있다. 규칙은 영구 저장하지 않는다. 통합 조회에도 동일한 규칙을
+  전달한다. 판정 쓰기는 로컬 CLI 전용이며 HTTP 수집 권한과 관계없다.
+
+### 판정 보존과 복원
+
+ledger_notification_decisions의 기본키는 (id, revision)이다. 알림의 AUTOINCREMENT ID와
+역할, 판정 종류, 작업, 대상 원본 캡처, recorded_at(Unix 밀리초)을 보존한다. 변경 전 최초
+참조는 첫 버전에 남긴다. 원본 알림 본문은 복제하지 않는다. 알림 삭제를 막는 외래키가
+없으므로 기존 만료 정리를 그대로 실행할 수 있다. 원본과 파생 역할이 없으면 재적용하지 않는다.
+
+등록·변경·해제는 BEGIN IMMEDIATE 안에서 처리한다. 저장 직전의 후보와 정본을 확인하며
+등록·변경 후에도 전체 점유를 재검증해 실패하면 롤백한다. 같은 유효 판정의 재시도와 반복
+취소는 새 이력을 만들지 않는다. cutoff 이하의 이력만으로 ID별 최신 버전을 선택한다.
+이전 정본 선택 이력과 과거 계좌 설정을 복원할 수 없는 기존 제약은 유지한다.
+
+Phase 5-3의 capture와 resolver로 최초 참조와 매핑을 검사한다. 정본이 바뀌면 양쪽에서
+동일한 원본 식별 필드가 유일할 때만 복원한다. 매핑 변경, 누락, 내용 변경, 중복, Phase 2
+보조 원본 전환, 충돌과 역할 소실은 review로 남긴다. 승인과 거절에 같은 원칙을 적용한다.
+
+### 점유와 소비
+
+- 시간 차이나 가맹점 불일치는 사용자가 확인할 수 있다. 통화·부호·금액·계좌, 제외 정책,
+  수동 판정 충돌, 이체·충전·환불·저축·관리 자산 관계, 이미 점유된 원본은 보호한다.
+  다른 알림이 확정한 원본은 자동으로 가져오지 않는다. 충전과 지갑 구매는 별개의 거래다.
+- 거절은 해당 조합만 후보에서 뺀다. 자동 근거에는 원래 후보를 보존한다. 충돌에서 한 건만
+  남아도 prior_conflict로 자동 확정을 막는다. 거절만으로 정본 소비나 알림을 삭제하지 않는다.
+- notification-reconcile과 spending-combined-detail의 알림은 confirmation_source로
+  automatic과 manual을 구분한다. 판정이 개입한 경우 automatic에 기존 대조, decisions에
+  판정 버전·복원 결과를 표시한다. 통합 검토 목록에도 해당 근거가 남는다.
+  spending-combined의 summary.decisions는 해당 월에 귀속된 임시 거래의 승인·직접 연결·
+  거절·판정 재검토 건수를 센다. 파생 거래가 사라진 판정은 notification-decisions에서 확인한다.
+- 유효한 수동 연결은 정본 발생 월에 귀속한다. 6-3C의 중복 방지와 보완 조건을 그대로 쓴다.
+  독립 교통 캐시백은 사용자가 입금을 확인하면 cashback_credit_unknown만 해소한다.
+  동반 캐시백은 결제 연결과 잔액 흐름을 다시 검사한다. 개인 입금의 경제적 의미나
+  환급의 원거래 귀속은 입금 연결만으로 해결되지 않는다.
