@@ -424,3 +424,39 @@ test('precise payment and separate credit still confirm automatically', t => {
   assert.deepEqual(read().map(r => r.confirmation_source), ['automatic', 'automatic']);
   assert.equal(read()[1].post_review_status, null);
 });
+
+test('combined spending includes a payment exactly at its storage millisecond across KST midnight', t => {
+  const { db, notify } = fixture(t);
+  const midnight = '2032-05-01T00:00:00';
+  const stored = Date.parse(midnight + '+09:00') + 881;
+  notify(undefined, body, midnight, midnight, stored);
+  const total = (now, cutoff, period = '2032-05') =>
+    spending(db, period, { now, cutoff }).summary.provisional;
+  assert.equal(total(stored - 882), 0);
+  assert.equal(total(stored - 1), 0);
+  assert.equal(total(stored), 1200);
+  assert.equal(total(stored + 1), 1200);
+  assert.equal(total(stored + 1, undefined, month), 0);
+  assert.equal(total(stored + 1000, midnight), 0);
+  assert.throws(() => total(stored, midnight + '.881'), /KST cutoff/);
+});
+
+for (const action of ['approve', 'reject']) {
+  test('combined spending observes ' + action + ' and cancel at their exact milliseconds', t => {
+    const { db, select, notify, call, pair, cancel, read } = fixture(t);
+    select([{ ...credit, occurred_kst: shift(-500) }]);
+    notify('7원 캐시백', transit);
+    const original = read();
+    const decision = call(action, pair(), now + 123);
+    cancel(decision, now + 456);
+    const count = (offset, cutoff) =>
+      spending(db, month, { now: now + offset, cutoff }).summary.decisions[action];
+    assert.equal(count(122), 0);
+    assert.equal(count(123), 1);
+    assert.equal(count(455), 1);
+    assert.equal(count(456), 0);
+    assert.equal(count(457), 0);
+    assert.equal(count(1000, at), 0);
+    assert.deepEqual(read(), original);
+  });
+}

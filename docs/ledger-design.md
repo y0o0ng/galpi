@@ -947,9 +947,10 @@ node scripts/ledger.js spending-combined 2032-04 --routes-stdin < ~/.config/galp
 
 ### 조회 시점과 확보 범위
 
-내부 함수 `spending(db, month, { now, cutoff, routes })`의 기본 cutoff는 조회 시점의 KST
-초 단위 시각이다. 명시할 때도 YYYY-MM-DDTHH:mm:ss를 사용한다. now는 만료 검사에 쓰는
-Unix 밀리초다. 6-3B와 동일한 가용성 검사와 계좌 정책·경로를 사용한다. 이후 가져온 파일,
+내부 함수 `spending(db, month, { now, cutoff, routes })`의 기본 조회는 알림 발생·수신·저장과
+알림 판정 이력에 now(Unix 밀리초) 이하를 적용한다. 정본 조회와 반환 cutoff는 KST 초 단위를
+유지한다. cutoff를 직접 지정하면 YYYY-MM-DDTHH:mm:ss의 해당 초 시작까지 포함한다.
+만료 검사는 항상 now를 사용한다. 6-3B와 동일한 가용성 검사와 계좌 정책·경로를 사용한다. 이후 가져온 파일,
 거래, 판정, 이후 발생·수신·저장된 알림은 제외한다. 파싱 실패 항목에도 이 조건을 적용한다.
 교체 전 정본 선택과 과거 계좌 설정은 v59에서 복원하지 못한다.
 
