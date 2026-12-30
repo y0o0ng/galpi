@@ -94,7 +94,7 @@ function budgetQuery(db, command, args) {
 function budgetOutput(data) {
   const labels = new Map();
   return JSON.stringify(data, (key, value) => {
-    if (['request_id','name','account_id','memo','rule','target','merchant','description','pattern_key'].includes(key)) return undefined;
+    if (['request_id','name','account_id','memo','rule','target','merchant','description','service_name','pattern_key'].includes(key)) return undefined;
     if (!['category', 'destination'].includes(key) || !value || value === '미분류' || isKnownCategory(value)) return value;
     if (!labels.has(value)) labels.set(value, '분류 ' + (labels.size + 1));
     return labels.get(value);

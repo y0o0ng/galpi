@@ -64,7 +64,9 @@ test('common due day includes five-day endpoints and does not drift', t => {
   select(2, [[100,10]]);
   select(3, [[100,5]]);
   assert.equal(read().recommendations[0].months, 2);
-  assert.equal(read().recommendations[0].due_day, 15);
+  assert.equal(read().recommendations[0].search_day, 15);
+  assert.deepEqual(read().recommendations[0].due_day_choices, [10,20]);
+  assert.equal(read().recommendations[0].due_day, null);
   select(2, [[100,9]], true);
   assert.equal(read().recommendations.length, 0);
   select(1, [[100,31]], true);
@@ -140,7 +142,7 @@ test('normalized matches never become a broad automatic rule', t => {
 test('dismissal survives replacement and window changes, preserving independent subscriptions', t => {
   const { db, select, read, act } = fixture(t);
   const charges = [[100,2],[100,25],[200,11]];
-  select(1, charges); select(2, charges);
+  select(1, charges); select(2, charges); select(3, charges);
   const [p] = read().recommendations;
   assert.equal(read().recommendations.length, 3);
   act('reject', p);
@@ -193,19 +195,25 @@ test('CLI masks names and references, uses routes, and keeps historical dismissa
   const { db, select } = fixture(t, file);
   select(1); select(2);
   const before = fs.readFileSync(file);
-  const run = (...args) => require('node:child_process').spawnSync(process.execPath, ['scripts/ledger.js',
-    'recurring-recommendations', '--cutoff', '2032-04-01T00:00:00', ...args],
+  const run = (...args) => require('node:child_process').spawnSync(process.execPath, ['scripts/ledger.js', ...args],
   { encoding: 'utf8', input: '[]', env: { ...process.env, GALPI_DATA_DIR: dir,
     DOTENV_CONFIG_PATH: path.join(dir, '.env') } });
-  const r = run('--routes-stdin');
+  const query = ['recurring-recommendations', '--cutoff', '2032-04-01T00:00:00'];
+  const r = run(...query, '--routes-stdin');
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /가상서비스|가상시트|account_id|description|pattern_key/);
   assert.ok(before.equals(fs.readFileSync(file)));
   const [p] = JSON.parse(r.stdout).recommendations;
   write(db, 'reject', { recommendation_id: p.recommendation_id }, { now: now + 1 });
-  assert.equal(JSON.parse(run().stdout).recommendations.length, 1);
+  assert.equal(JSON.parse(run(...query).stdout).recommendations.length, 1);
   assert.equal(analyze(db, { now: now + 1 }).recommendations.length, 0);
   assert.equal(dismissed(db, { cutoff: '2032-04-01T00:00:00' }).length, 0);
+  write(db, 'restore', { recommendation_id: p.recommendation_id }, { now: now + 2 });
+  write(db, 'approve', { recommendation_id: p.recommendation_id, name: '비공개구독' }, { now: now + 3 });
+  const report = run('recurring-summary', periods[1], '--cutoff', '2032-04-01T00:00:01');
+  assert.equal(report.status, 0, report.stderr);
+  assert.equal(JSON.parse(report.stdout).items[0].status, 'paid');
+  assert.doesNotMatch(report.stdout, /가상서비스|비공개구독|service_name|description/);
 });
 
 test('a variable bill on the fifth leaves an independent fixed subscription on the 25th', t => {
@@ -229,7 +237,7 @@ test('a variable bill on the fifth leaves an independent fixed subscription on t
 test('variable definition suppresses matching dates and holds partial overlap', t => {
   const { db, account_id, select, read } = fixture(t);
   recurring.write(db, 'set', { month: periods[0], name: merchant, category: '기타',
-    account_id, kind: 'variable', due_day: 5 }, { now });
+    account_id, kind: 'variable', due_day: 5, rule: { description: merchant } }, { now });
   select(1, [[1200, 10]]);
   select(2, [[1200, 5]]);
   assert.equal(read().recommendations.length, 0);
@@ -246,4 +254,112 @@ test('a payment already claimed by an exact variable rule stays unavailable rega
   for (const i of [1, 2]) select(i, [[1200, 25]]);
   assert.equal(read().recommendations.length, 0);
   assert.equal(payments.summary(db, periods[1], { now }).items[0].status, 'paid');
+});
+
+test('proposed dates use observed mode, then distance to the median, and flag ties', t => {
+  const { read, select } = fixture(t);
+  for (const [i, day] of [30,29,30,30,30,30].entries()) select(i+1, [[100,day]]);
+  assert.equal(read().recommendations[0].due_day, 30);
+  for (const [i, day] of [5,5,8,11,11,13].entries()) select(i+1, [[100,day]], true);
+  assert.equal(read().recommendations[0].due_day, 11);
+});
+
+test('two months with another charge are diagnostic only, three are eligible', t => {
+  const { read, select } = fixture(t);
+  select(1, [[200,10],[300,19]]);
+  select(2, [[200,10]]);
+  assert.equal(read().recommendations.length, 0);
+  assert.equal(read().held[0].reason, 'multiple_payments_need_three_months');
+  select(3, [[200,10]]);
+  assert.equal(read().recommendations[0].months, 3);
+});
+
+test('generic cancellation and recovery labels do not suppress small real merchants', t => {
+  const { read, select } = fixture(t);
+  const labels = ['체크카드 결제 취소','승인취소','취소 관련 정산 출금','정산 조정','캐시백 환수',
+    '체크카드 할인 금액 취소','체크카드 출금 취소','취소처리','가상정산상점','조정카페'];
+  for (const i of [1,2]) select(i, labels.map(name => [2,10,name]));
+  assert.deepEqual(read().recommendations.map(r => r.merchant).sort(), labels.slice(-2).sort());
+});
+
+const subscriptions = [[29000,30],[4400,24],[33000,10]];
+function shared(t, order) {
+  const f = fixture(t);
+  const past = i => subscriptions.map(([amount, day]) => [amount, i === 2 && day === 30 ? 29 : day])
+    .concat(i === 3 ? [[4400,26]] : []);
+  for (const i of [1,2,3,4]) f.select(i, past(i));
+  const proposals = f.read().recommendations;
+  const before = summary(f.db, periods[1], { now }).net_expense;
+  for (const i of order) {
+    const p = proposals.find(r => r.expected_amount === subscriptions[i][0]);
+    f.act('approve', p, { name: '가상구독' + i, rule: { description: merchant } });
+  }
+  assert.equal(summary(f.db, periods[1], { now }).net_expense, before);
+  const check = period => payments.summary(f.db, period, { now: now + 29.75 * 86400000 });
+  return { ...f, proposals, past, check };
+}
+
+test('one extra 26th purchase does not move the suggested 24th payment date', t => {
+  const { proposals } = shared(t, []);
+  assert.equal(proposals.find(p => p.expected_amount === 4400).due_day, 24);
+});
+
+for (const order of [[0,1,2],[2,0,1],[1,2,0],[0,2,1],[1,0,2],[2,1,0]]) {
+  test('independent approvals, missing and ambiguous payments: ' + order.join(','), t => {
+    const { db, select, check, past } = shared(t, order);
+    const current = () => check(periods[0]);
+    const states = view => view.items.sort((a,b) => a.name.localeCompare(b.name)).map(i => i.status);
+    for (const i of [1,2,3,4]) {
+      const history = check(periods[i]);
+      assert.deepEqual(states(history), ['paid','paid','paid']);
+      assert.equal(history.forecast.amount, 0);
+    }
+    select(3, past(3), true);
+    assert.ok(check(periods[3]).items.every(i => i.restored && i.source === 'manual'));
+    select(0, subscriptions.slice(1));
+    assert.deepEqual(states(current()), ['scheduled','paid','paid']);
+    assert.equal(current().forecast.amount, 29000);
+    assert.equal(summary(db, periods[0], { now: now + 29.75 * 86400000 }).recurring_expense_forecast, 29000);
+    select(0, subscriptions, true);
+    assert.deepEqual(states(current()), ['paid','paid','paid']);
+    assert.equal(current().forecast.amount, 0);
+    assert.ok(current().items.every(i => i.source === 'automatic'));
+    assert.deepEqual(current().payments.map(p => p.service_name), ['가상구독0','가상구독1','가상구독2']);
+    select(0, [...subscriptions,[4400,26]], true);
+    assert.deepEqual(states(current()), ['paid','review','paid']);
+    assert.ok(current().payments.filter(p => p.amount === 4400).every(p => p.service_name === null));
+    select(0, [[30000,30], ...subscriptions.slice(1)], true);
+    const changed = current();
+    assert.deepEqual(states(changed), ['review','paid','paid']);
+    assert.equal(changed.items[0].reason, 'amount_mismatch');
+  });
+}
+
+test('tied dates require confirmation and unlink clears only the service label', t => {
+  const { db, select, act, read } = fixture(t);
+  select(1, [[100,20]]);
+  select(2, [[100,10]]);
+  const [p] = read().recommendations;
+  assert.throws(() => act('approve', p));
+  const { recurring_id } = act('approve', p, { name: '비공개구독', due_day: 20 });
+  const month = periods[1];
+  const payment = () => payments.summary(db, month, { now }).payments[0];
+  assert.equal(payment().service_name, '비공개구독');
+  payments.write(db, 'unlink', { month, recurring_id }, { now });
+  assert.equal(payment().service_name, null);
+  assert.equal(payment().description, merchant);
+});
+
+test('an occupied charge still counts toward monthly multiplicity', t => {
+  const { db, account_id, select, read } = fixture(t);
+  select(1, [[1200,10],[333,18]]);
+  select(2);
+  const month = periods[1];
+  const { recurring_id } = recurring.write(db, 'set', { month, name: merchant, account_id,
+    category: '기타', kind: 'fixed', due_day: 10, amount: 1200 }, { now });
+  const { target_key } = payments.summary(db, month, { now }).payments.find(p => p.amount === 333);
+  payments.write(db, 'link', { month, recurring_id, target_key }, { now });
+  assert.equal(read().held[0].reason, 'multiple_payments_need_three_months');
+  select(3);
+  assert.equal(read().recommendations.length, 1);
 });
