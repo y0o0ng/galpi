@@ -129,6 +129,17 @@ function execute(db, command, args) {
     const data = input();
     return db.transaction(() => inputs.get(command)(db, data)).immediate();
   }
+  if (command === 'refresh' || command === 'refresh-report') {
+    if (!/^[1-9]\d*$/.test(args[0]) || !(args.length === 1 || (command === 'refresh' && args.length === 3))) {
+      throw new TypeError();
+    }
+    const { refresh, diagnostics } = require('../lib/ledger/refresh');
+    const id = Number(args[0]);
+    if (!Number.isSafeInteger(id)) throw new TypeError();
+    const result = command === 'refresh' ? refresh(db, id, args[1], args[2]) : diagnostics(db, id);
+    if (!result) throw new Error('해당 파일의 갱신 이력이 없어.');
+    return require('../lib/ledger/notifications/reconcile').maskSheets(result);
+  }
   switch (command) {
     case 'notification-token-create': return credentials.create(db);
     case 'notification-token-list': return credentials.list(db);
@@ -232,7 +243,7 @@ function main([command, ...args]) {
   const write = notificationDecisions.writes.has(notificationAction(command))
     || ['notification-token-create', 'notification-token-revoke', 'notification-cleanup'].includes(command)
     || (command === 'notification-import' && !args.length)
-    || inputs.has(command) || ['account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry',
+    || inputs.has(command) || ['refresh', 'account', 'alias', 'select', 'replace', 'economic-type', 'mail-retry',
     'asset-extract', 'account-exclude', 'account-include', 'snapshot-unlink', 'snapshot-absent', 'snapshot-unconfirm'].includes(command);
   const db = new Database(resolveRuntimePaths().dbPath, { fileMustExist: true, readonly: !write });
   try {

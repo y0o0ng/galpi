@@ -220,7 +220,7 @@ test('v63 CLI migration, private inputs, read-only queries and explicit checkpoi
   cli('close', { goal_id });
   assert.equal(cli('summary', {}, active).items[0].status, 'closed');
   const check = new Database(file);
-  assert.deepEqual(runDatabaseMigrations(check), { currentVersion: 64, applied: [] });
+  assert.deepEqual(runDatabaseMigrations(check), { currentVersion: 65, applied: [] });
   check.close();
 });
 
