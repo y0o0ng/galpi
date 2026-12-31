@@ -95,12 +95,12 @@ test('only missing overlap rows compete by same time or amount and description a
   assert.equal(out.counts.added,1);
 });
 
-test('new month anchor excludes changes held across the year boundary', t => {
+test('new year outside prior coverage admits a repeated payment after the end date', t => {
   const { db, file, stat } = fixture(t);
   refresh(db,file([past],['2031-12-01','2031-12-31']));
   const result = refresh(db,file([['2032-01-01',-500],first]));
-  assert.equal(result.counts.held,1);
-  assert.equal(stat(),1200);
+  assert.deepEqual(result.counts, { added: 2, duplicate: 0, held: 0, retained: 1 });
+  assert.equal(stat(),1700);
   assert.equal(stat(dec),500);
 });
 
@@ -284,4 +284,30 @@ test('identical reissue with a new file ID leaves effective sources and goal ava
   assert.equal(result.counts.duplicate,1);
   assert.equal(changed(),marker);
   assert.deepEqual(sources(db,jan),before);
+});
+
+test('only the union of prior intervals, including endpoints, can hold incoming rows', t => {
+  const { db, file, stat } = fixture(t);
+  refresh(db, file([first], ['2032-01-08','2032-01-10']));
+  refresh(db, file([], ['2032-01-15','2032-01-17']));
+  const days = ['07','08','11','15','17','18'];
+  const id = file(days.map(day => [jan + '-' + day, -1200]), ['2032-01-01','2032-01-20']);
+  const result = refresh(db, id);
+  const [period] = result.periods;
+  assert.deepEqual(period.added.map(r => r.row_number), [1,3,6]);
+  assert.deepEqual(period.held.map(r => r.row_number), [2,4,5]);
+  assert.equal(stat(), 4800);
+  assert.deepEqual(refresh(db, id), result);
+});
+
+test('Banksalad changes require the same raw payment method even for identical times', t => {
+  const { db, file, account_id } = fixture(t);
+  addAlias(db, 'banksalad', 'B', 'account', account_id);
+  const dates = ['2032-01-01','2032-01-20'];
+  refresh(db, file([first], dates, 'banksalad'));
+  const rows = [[at,-900,'변경'], ['2032-01-12',-1200,'가상점']];
+  const other = rows.map(row => [...row, { payment_method: 'B' }]);
+  const result = refresh(db, file([...rows, ...other], dates, 'banksalad'));
+  assert.deepEqual(result.periods[0].held.map(r => r.row_number), [1,2]);
+  assert.deepEqual(result.periods[0].added.map(r => r.row_number), [3,4]);
 });
