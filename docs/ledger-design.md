@@ -1317,3 +1317,83 @@ ledger_recurring_decisions에는 승인·거절·복구 이력과 식별 근거�
   기존 paid 경로에서 예정액만 해제한다. 적요 규칙을 다시 쓰거나 소비를 생성하지 않는다.
 - 체크카드 복권 당첨 취소 처리 문구 전체가 일치하면 추천 분석에서 제외한다.
   거래 금액, 상호 내 취소 단어만으로 제외하지 않는다. 소비·분류는 그대로 유지한다.
+
+## Phase 7-3A — 저축·자산 목표 (v64)
+
+같은 유형의 목표를 여러 개 둘 수 있다. 목표마다 독립적인 goal_id를 발급한다.
+목표는 자산의 현재 상태를 조회한다. 금액을 배정하거나 이체하지 않으며 소비, 납입,
+이자, 예산을 생성하거나 수정하지 않는다. include_in_budget의 기본값은 false이고
+true도 향후 연동을 위한 의사 표시만 저장한다.
+
+### 설정과 조회
+
+민감한 인수는 보호된 파일이나 파이프로 JSON을 전달한다. CLI는 이름과 메모를 숨긴다.
+
+```bash
+node scripts/ledger.js goal-set < goal.json
+node scripts/ledger.js goal-list 2032-01
+node scripts/ledger.js goal-progress 2032-01 < goal-id.json
+node scripts/ledger.js goal-summary 2032-01 --cutoff 2032-01-31T23:59:59
+node scripts/ledger.js goal-history
+node scripts/ledger.js goal-checkpoint < goal-id.json
+node scripts/ledger.js goal-close < goal-id.json
+```
+
+신규 goal-set 입력 예시
+
+```json
+{"month":"2032-01","name":"가상 순자산 목표","type":"net_worth","target_amount":12000000,"deadline":"2032-12","mode":"automatic"}
+```
+
+```json
+{"month":"2032-01","name":"가상 납입 목표","type":"managed_asset","asset_id":1,"target_amount":3000000,"mode":"manual","monthly_amount":250000,"include_in_budget":false,"memo":""}
+```
+
+- 목표 금액은 양의 원화 안전 정수다. manual의 월액은 0 이상 안전 정수다.
+  deadline은 생략하거나 null로 지울 수 있고 최초 시작 월보다 빠를 수 없다.
+- goal-id.json은 `{"goal_id":1}` 형태다. 변경은 goal-set에 goal_id와 변경 필드를
+  전달한다. 예를 들어 `{"goal_id":1,"month":"2032-03","target_amount":15000000}`으로
+  3월부터 상향한다. 변경과 종료에서 month를 생략하면 현재 KST 월이다.
+  유형·대상·최초 시작 월은 고정하고 설정은 적용 월 순으로 추가한다. 동일 신규 정의,
+  현재 설정과 같은 변경 및 동일 종료 요청은 기존 이력을 반환한다.
+- ledger_goal_events에 set, close, checkpoint를 순서대로 남긴다. 적용 월과 실제 기록
+  시각(recorded_at, Unix ms)을 구분한다. 조회 명령은 DB를 읽기 전용으로 열고
+  KST 초 단위 --cutoff를 받는다. 기본 조회는 현재 ms까지 포함한다. 과거 월 진행률은
+  그 달 마지막 시각까지, 미래 월은 조회 시각까지의 자료만 사용한다.
+- scheduled, active, achieved, overdue, closed를 구분한다. 기한이 지났어도
+  현재 미달성이 확인되어야 overdue다. 달성은 종료를 발생시키지 않는다.
+  현재 achieved는 자료 부족 시 null이다. achieved_at은 저장된 달성 관측 시각 목록이다.
+  목표 상향 직전 달성도 previous_achieved_version으로 남긴다.
+
+### 자산 근거와 월 계획
+
+- net_worth는 발급·가져오기 시각이 기준 이하인 최신 발급 시점의
+  asset-balances.combined를 사용한다. 부채, 제외 정책, 관리 자산이 반영된 금액이다.
+  최신 시점이 partial이면 이전 확정액으로 바꾸지 않는다. managed_asset은 history의
+  manual_balance 또는 transaction_tracked 잔액을 사용한다. 납입 원금에 검산액이나
+  미확인 이자를 더하지 않는다. 관측 기록이 전혀 없는 경우, 실제 0원, 해당 월의
+  월 단위 기록이 아직 불확실한 경우를 구별한다.
+- asset_as_of는 순자산 발급 시각 또는 관리 자산의 마지막 반영 시점이다.
+  asset_status와 reasons로 확인 상태를 나타내고 partial의 known_amount는 참고용이다.
+  확정 current_amount가 없으면 부족·초과·달성률은 null이다. 부족과 초과는 각각
+  목표에서 현재액, 현재액에서 목표를 뺀 양의 부분이다. 순자산과 차액은 십진 문자열로
+  유지한다. progress_percent는 정수 연산으로 소수점 6자리까지 버림 표시하며 100%를
+  넘을 수 있다. 달성 판정과 올림은 표시값을 사용하지 않는다.
+- 월초 기준액으로 목표 부족액을 현재 월부터 기한 월까지의 개월 수로 나누어 원 단위
+  올림한다. 안전 정수를 초과하는 결과는 문자열이다. 기한 없음·경과·미확인은 자동액이
+  null이고 달성 시 0원이다. manual은 직접 지정한 값을 쓴다.
+- 월중 등록 및 금액·기한·방식·직접 월액 변경은 등록 시점에 새 계획을 기록한다.
+  이름·메모 변경은 기존 계획을 유지한다. plan에는 basis_at, observation,
+  remaining_months, recommended_amount를 남긴다. 월중 잔액이 변해도 저장된 계획은
+  고정한다. 현재 recommended_amount는 자동 목표가 달성되면 0, 현재액 미확인 시
+  null로 표시하고 원래 계획은 유지한다.
+- **다음 달에는 월초 자산 입력 변경 전에 목표별로 goal-checkpoint를 실행한다.**
+  조회에서 plan.event_id가 null이면 아직 저장하지 않은 계산이다. checkpoint는 현재
+  월의 월초 근거와 현재 관측값을 기록한다. 이후에도 달성을 보존할 때 실행한다.
+  변동 없는 반복 기록은 생략한다. 읽기 조회만 거쳐 지나간 달성은 자동 기록되지 않는다.
+- v63의 관리 자산 기록·정본·계좌 설정으로 과거 DB 상태를 완전히 복원할 수 없다.
+  v64는 ledger_goal_inputs 한 행에 마이그레이션 이후 자산 계산 입력의 마지막 변경
+  시각을 트리거로 기록한다. 이전 입력값은 복제하지 않는다. 확인 시점 이후 관련 표가
+  바뀌면 저장된 해당 시점의 근거가 없는 과거 계산은 historical_inputs_unavailable로
+  보류한다. 다른 계좌의 변경도 이 보수적 제한에 걸릴 수 있다. 늦게 실행한 checkpoint로
+  현재액을 월초에 소급하지 않는다. 자동 스케줄러와 예산 차감은 이번 단계에서 제공하지 않는다.

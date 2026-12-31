@@ -198,6 +198,7 @@ test('v58 dry-run and simultaneous CLI imports with independent connections', as
   const { db, dir, file } = setup(t);
   db.exec('DROP TABLE ledger_notifications; DROP TABLE ledger_notification_credentials; CREATE TABLE schema_version(version INTEGER PRIMARY KEY, name TEXT NOT NULL)');
   for (const m of migrations.filter(m => m.version <= 58)) {
+    if (m.version >= 50) m.up(db);
     db.prepare('INSERT INTO schema_version VALUES (?, ?)').run(m.version, m.name);
   }
   const env = { ...process.env, GALPI_DATA_DIR: dir, DOTENV_CONFIG_QUIET: 'true' };

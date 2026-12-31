@@ -33,9 +33,12 @@ const recommendationDecisions = require('../lib/ledger/recurring-recommendation-
 const recurring = require('../lib/ledger/recurring-expenses');
 const payments = require('../lib/ledger/recurring-payments');
 const budgets = require('../lib/ledger/budgets');
+const goals = require('../lib/ledger/goals');
 const { isKnownCategory } = require('../lib/ledger/notifications/categories');
 
 const inputs = new Map([
+  ...['set','close','checkpoint'].map(action =>
+    ['goal-' + action, (db, data) => goals.write(db, action, data)]),
   ...['approve','reject','restore'].map(action =>
     ['recurring-' + action, (db, data) => recommendationDecisions.write(db, action, data)]),
   ...['set','end','override','skip'].map(action =>
@@ -75,12 +78,23 @@ function budgetQuery(db, command, args) {
     if (!args.length) throw new TypeError();
     options.cutoff = args.shift();
   }
-  if ((command.endsWith('-summary') || command === 'recurring-recommendations') && args[0] === '--routes-stdin') {
+  const supportsRoutes = ['budget-summary','recurring-summary','recurring-recommendations'].includes(command);
+  if (supportsRoutes && args[0] === '--routes-stdin') {
     args.shift();
     options.routes = input();
     if (!Array.isArray(options.routes)) throw new TypeError();
   }
   if (args.length) throw new TypeError();
+  if (command === 'goal-history') return goals.history(db, options);
+  if (command === 'goal-list') return goals.list(db, month, options);
+  if (command === 'goal-summary') return goals.summary(db, month, options);
+  if (command === 'goal-progress') {
+    const data = input();
+    if (!Number.isSafeInteger(data.goal_id) || Object.keys(data).length !== 1) throw new TypeError();
+    const item = goals.summary(db, month, options).items.find(i => i.goal_id === data.goal_id);
+    if (!item) throw new TypeError();
+    return item;
+  }
   if (command === 'recurring-recommendations') return recommendations.analyze(db, options);
   if (command === 'recurring-dismissed') return recommendations.dismissed(db, options);
   if (command === 'recurring-history') return recurring.history(db, options);
@@ -102,7 +116,7 @@ function budgetOutput(data) {
 }
 
 function execute(db, command, args) {
-  if (['budget-list', 'budget-history', 'budget-summary', 'recurring-list', 'recurring-history',
+  if (['goal-list', 'goal-history', 'goal-progress', 'goal-summary', 'budget-list', 'budget-history', 'budget-summary', 'recurring-list', 'recurring-history',
     'recurring-summary', 'recurring-recommendations', 'recurring-dismissed'].includes(command)) return budgetQuery(db, command, args);
   const action = notificationAction(command);
   if (notificationDecisions.commands.has(action)) {
@@ -231,7 +245,7 @@ function main([command, ...args]) {
 
 try {
   const result = main(process.argv.slice(2));
-  console.log(/^(budget|recurring)-/.test(process.argv[2]) ? budgetOutput(result) : JSON.stringify(result, null, 2));
+  console.log(/^(budget|recurring|goal)-/.test(process.argv[2]) ? budgetOutput(result) : JSON.stringify(result, null, 2));
 } catch (error) {
   console.error(error.code || error instanceof TypeError ? 'DB 스키마와 입력값을 확인해 줘.' : error.message);
   process.exitCode = 1;
