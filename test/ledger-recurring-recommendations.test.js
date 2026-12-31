@@ -136,7 +136,10 @@ test('normalized matches never become a broad automatic rule', t => {
   assert.equal(recurring.list(db, periods[0], { now })[0].rule.description, merchant + '_KCP');
   assert.equal(payments.summary(db, periods[2], { now }).items[0].source, 'manual');
   select(0, [[100,10,merchant + '_KICC']]);
-  assert.equal(payments.summary(db, periods[0], { now: now + 27 * 86400000 }).items[0].status, 'overdue');
+  const current = () => payments.summary(db, periods[0], { now: now + 27 * 86400000 }).items[0];
+  assert.equal(current().match_basis, 'kcp_kicc');
+  select(0, [[100,10,merchant + '_TOSS']], true);
+  assert.equal(current().status, 'overdue');
 });
 
 test('dismissal survives replacement and window changes, preserving independent subscriptions', t => {
@@ -362,4 +365,87 @@ test('an occupied charge still counts toward monthly multiplicity', t => {
   assert.equal(read().held[0].reason, 'multiple_payments_need_three_months');
   select(3);
   assert.equal(read().recommendations.length, 1);
+});
+
+test('card lottery reversal is excluded even after three months, small merchants remain', t => {
+  const { select, read } = fixture(t);
+  for (const i of [1,2,3]) select(i, [[3,10,'체크카드 복권 당첨 취소'],[1,10,'가상취소상점']]);
+  assert.deepEqual(read().recommendations.map(p => p.merchant), ['가상취소상점']);
+  assert.equal(read().held.length, 0);
+});
+
+const kcp = merchant + '_KCP', kicc = merchant + '_KICC';
+function provider(t, charges, changes = {}) {
+  const { db, select, account_id } = fixture(t);
+  const month = periods[0], end = Date.parse('2032-04-30T23:00:00+09:00');
+  select(0, charges);
+  const set = extra => recurring.write(db, 'set', { month, name: '가상', kind: 'fixed', category: '기타',
+    due_day: 10, amount: 7890, account_id, rule: { description: kcp }, ...extra }, { now });
+  const read = cutoff => payments.summary(db, month, { now: end, cutoff });
+  const budget = () => summary(db, month, { now: end });
+  const before = budget().net_expense;
+  set(changes);
+  return { db, month, read, budget, before, select, set };
+}
+
+test('suffix swap releases only the forecast and follows replacements and cutoff', t => {
+  const { db, month, read, budget, before, select } = provider(t, [[7890,5,kicc]]);
+  require('../lib/ledger/budgets').write(db, 'set', { month, scope: 'default', mode: 'manual', amount: 10000 }, { now });
+  assert.notEqual(read('2032-04-05T11:59:59').items[0].status, 'paid');
+  assert.equal(read().items[0].match_basis, 'kcp_kicc');
+  assert.equal(before, 7890);
+  assert.equal(budget().net_expense, before);
+  assert.equal(budget().available_after_recurring, 2110);
+  select(0, [[7890,15,kicc]], true);
+  assert.equal(read().items[0].status, 'paid');
+  for (const day of [4,16]) {
+    select(0, [[7890,day,kicc]], true);
+    assert.equal(read().items[0].reason, 'outside_due_window');
+    assert.equal(budget().available_after_recurring, null);
+  }
+});
+
+test('reverse swap uses overridden amount and month-end adjusted day', t => {
+  const { db, month, read } = provider(t, [[300,25,kcp]], { rule: { description: kicc } });
+  assert.notEqual(read().items[0].status, 'paid');
+  recurring.write(db, 'override', { month, recurring_id: 1, due_day: 31, amount: 300 }, { now });
+  assert.equal(read().items[0].match_basis, 'kcp_kicc');
+});
+
+test('fallback requires explicit matching account, fixed amount and unchanged raw stem', t => {
+  const { read, select } = provider(t, [[7891,10,kicc]]);
+  assert.notEqual(read().items[0].status, 'paid');
+  for (const suffix of ['', '_TOSS','_토스 원클릭결제','_네이버페이','_토스페이',' _KICC','점_KICC','_KICC_KCP']) {
+    select(0, [[7890,10,merchant + suffix]], true);
+    assert.notEqual(read().items[0].status, 'paid');
+  }
+  for (const changes of [{ account_id: null }, { kind: 'variable' }]) {
+    assert.notEqual(provider(t, [[7890,10,kicc]], changes).read().items[0].status, 'paid');
+  }
+  const f = provider(t, [[7890,10,kicc]], { account_id: null });
+  f.set({ name: '다른 계좌', account_id: addAccount(f.db, 'account', 'B').id });
+  assert.ok(f.read().items.every(i => i.status !== 'paid'));
+});
+
+test('exact claims take priority and ambiguous exact or alternate charges remain in review', t => {
+  const { read, select, set } = provider(t, [[7890,10,kicc],[7890,11,kicc]]);
+  assert.equal(read().items[0].status, 'review');
+  select(0, [[7890,10,kicc],[7890,11,kcp],[7890,12,kcp]], true);
+  assert.equal(read().items[0].status, 'review');
+  select(0, [[7890,10,kicc],[7890,22,kcp]], true);
+  assert.equal(read().items[0].match_basis, 'exact');
+  select(0, [[7890,10,kicc]], true);
+  set({ name: '경쟁' });
+  assert.deepEqual(read().items.map(i => i.status), ['review','review']);
+  set({ name: '정확', rule: { description: kicc } });
+  assert.deepEqual(read().items.map(i => i.status), ['review','review','paid']);
+});
+
+test('independent amounts and manual ownership survive provider changes', t => {
+  const { read, set, db, month } = provider(t, [[7890,10,kicc],[500,10,kicc]], { rule: null });
+  payments.write(db, 'link', { month, recurring_id: 1,
+    target_key: read().payments.find(p => p.amount === 7890).target_key }, { now: now + 20 * 86400000 });
+  set({ name: '경쟁' });
+  set({ name: '독립', amount: 500 });
+  assert.deepEqual(read().items.map(i => i.status), ['paid','review','paid']);
 });

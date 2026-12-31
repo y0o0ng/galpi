@@ -251,3 +251,21 @@ test('unknown does not become zero, explicit zero and KST millisecond cutoff are
   assert.equal(read(month, { now: now + 1, cutoff: month + '-15T12:00:00' }).forecast.amount, null);
   assert.equal(read('2032-05').forecast.amount, null);
 });
+
+test('provider swap never settles a provisional notification or a protected refund', t => {
+  const { db, rule, write, select, read } = fixture(t);
+  write('set', { ...base, account_id: rule.account_id, due_day: 1, rule: { description: description + '_KICC' } });
+  const time = month + '-01T12:00:00+09:00';
+  collect(db, { app: '토스', event_id: '20320401120000-123456789', title: '1,200원 결제',
+    subtitle: '', body: '1,200원 결제 | 가상점_KCP 잔액 0원(토스뱅크 체크카드)',
+    notification_at: time, received_at: time }, { now });
+  assert.equal(read().payments.length, 1);
+  assert.notEqual(read().items[0].status, 'paid');
+  select([1200,-1200]);
+  db.prepare("UPDATE ledger_source_rows SET description='가상점_KCP'").run();
+  db.prepare("UPDATE ledger_source_rows SET occurred_kst='2032-04-02T12:00:00' WHERE amount>0").run();
+  const result = read();
+  assert.equal(result.payments[0].blocked, true);
+  assert.equal(result.items[0].status, 'review');
+  assert.equal(result.items[0].match_basis, null);
+});
