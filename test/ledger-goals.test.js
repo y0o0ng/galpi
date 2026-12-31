@@ -289,3 +289,66 @@ test('tracked withdrawals can produce a verified zero without altering checks', 
   assert.equal(read().achieved, false);
   assert.equal(read().asset_status, 'confirmed');
 });
+
+test('scheduled closure preserves active checkpoints, achievement history and the KST closing boundary', t => {
+  const { db, write, record, read } = fixture(t);
+  record('2032-01-01', 100);
+  write('set', base);
+  const close = { goal_id: 1, month: '2032-03' };
+  const reserved = time('2032-01-16T00:00:00.001');
+  write('close', close, reserved);
+  const before = { now: reserved, cutoff: '2032-01-16T00:00:00' };
+  assert.equal(goals.list(db, close.month, before)[0].closed, false);
+  assert.equal(goals.summary(db, close.month, before).items[0].closed, false);
+  assert.equal(read(reserved, close.month).closed, true);
+  assert.equal(read(reserved).status, 'active');
+  assert.equal(write('checkpoint', { goal_id: 1 }, reserved).id, 1);
+  assert.equal(goals.history(db, { now: reserved }).length, 2);
+  record('2032-01-17', 1100);
+  const reached = time('2032-01-18T00:00:00');
+  write('checkpoint', { goal_id: 1 }, reached);
+  assert.equal(read(reached).plan.recommended_amount, 300);
+  assert.deepEqual(read(reached).achieved_at, [reached]);
+  const end = time('2032-03-01T00:00:00');
+  write('checkpoint', { goal_id: 1 }, end - 1);
+  assert.throws(() => write('checkpoint', { goal_id: 1 }, end));
+  assert.throws(() => write('set', { goal_id: 1, month, target_amount: 1500 }, end));
+  assert.equal(read(end, close.month).status, 'closed');
+  assert.equal(read(end, close.month).plan, null);
+  assert.ok(read(end, close.month).achieved_at.includes(reached));
+});
+
+test('changes before a reserved close retain version order and cannot replace the closure', t => {
+  const { write, read } = fixture(t);
+  write('set', base);
+  const close = { goal_id: 1, month: '2032-03' };
+  const event = write('close', close);
+  write('set', { goal_id: 1, month: '2032-02', target_amount: 1200 }, now + 1);
+  assert.equal(read(now + 1).target_amount, 1000);
+  assert.equal(read(now + 1, '2032-02').target_amount, 1200);
+  assert.throws(() => write('set', { goal_id: 1, month, target_amount: 1300 }, now + 2));
+  assert.throws(() => write('set', { ...close, target_amount: 1500 }, now + 2));
+  assert.throws(() => write('close', { goal_id: 1, month: '2032-02' }, now + 2));
+  assert.deepEqual(write('close', close, now + 2), event);
+});
+
+test('list and summary cap backdated events at month end or earlier cutoff, history does not', t => {
+  const { db, write } = fixture(t);
+  const feb = time('2032-02-01T00:00:00');
+  const first = write('set', base, feb - 1000);
+  const change = write('set', { goal_id: 1, month, target_amount: 2000 }, feb - 1);
+  write('set', { goal_id: 1, month, target_amount: 3000 }, feb);
+  write('close', { goal_id: 1, month }, feb + 1);
+  write('set', { ...base, name: '추가' }, feb + 2);
+  function verify(options, version) {
+    const list = goals.list(db, month, options);
+    const result = goals.summary(db, month, options);
+    const ids = rows => rows.map(i => [i.goal_id, i.version_id, i.closed]);
+    assert.deepEqual(ids(list), ids(result.items));
+    assert.deepEqual(ids(list), [[1, version.id, false]]);
+  }
+  verify({ now: feb + 2 }, change);
+  verify({ now: feb + 2, cutoff: '2032-01-31T23:59:59' }, first);
+  verify({ now: feb + 2, cutoff: '2032-02-01T00:00:00' }, change);
+  assert.equal(goals.history(db, { now: feb + 2 }).length, 5);
+});

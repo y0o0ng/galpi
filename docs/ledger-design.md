@@ -1358,8 +1358,15 @@ node scripts/ledger.js goal-close < goal-id.json
   현재 설정과 같은 변경 및 동일 종료 요청은 기존 이력을 반환한다.
 - ledger_goal_events에 set, close, checkpoint를 순서대로 남긴다. 적용 월과 실제 기록
   시각(recorded_at, Unix ms)을 구분한다. 조회 명령은 DB를 읽기 전용으로 열고
-  KST 초 단위 --cutoff를 받는다. 기본 조회는 현재 ms까지 포함한다. 과거 월 진행률은
-  그 달 마지막 시각까지, 미래 월은 조회 시각까지의 자료만 사용한다.
+  KST 초 단위 --cutoff를 받는다. 기본 조회는 현재 ms까지 포함한다.
+  goal-list와 goal-summary, goal-progress는 현재 시각, 명시한 cutoff, 대상 월의 KST
+  마지막 밀리초 중 가장 이른 시각까지 기록된 동일한 목표와 설정 버전을 사용한다.
+  이후 소급 등록·변경·종료는 과거 월에 유입되지 않는다. goal-history는 월말 제한 없이
+  조회 시각까지 기록된 전체 이력을 보여 준다.
+- 미래 종료 예약은 기록한 시점부터 이력에 보이며 적용 월 첫날 KST 0시부터 종료된다.
+  그 전에는 활성 목표의 현재 월 checkpoint와 기존 설정 순서를 지키는 종료 월 이전
+  설정 변경이 가능하다. 종료 예약을 다른 월로 덮어쓸 수 없다. 종료 적용 후에는
+  과거 월로 소급하는 설정 변경과 checkpoint도 차단한다.
 - scheduled, active, achieved, overdue, closed를 구분한다. 기한이 지났어도
   현재 미달성이 확인되어야 overdue다. 달성은 종료를 발생시키지 않는다.
   현재 achieved는 자료 부족 시 null이다. achieved_at은 저장된 달성 관측 시각 목록이다.
