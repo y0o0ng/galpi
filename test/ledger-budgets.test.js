@@ -134,7 +134,7 @@ test('CLI migrates, masks free labels and IDs, and queries without changing the 
     if (m.version >= 50) m.up(db);
     db.prepare('INSERT INTO schema_version VALUES (?,?)').run(m.version, m.name);
   }
-  assert.equal(runDatabaseMigrations(db).currentVersion, 65);
+  assert.equal(runDatabaseMigrations(db).currentVersion, 66);
   assert.deepEqual(runDatabaseMigrations(db).applied, []);
   db.close();
   function cli(name, input, ...args) {

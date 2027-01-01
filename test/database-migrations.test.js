@@ -384,6 +384,7 @@ test('schema v25 preserves historical shortcut replay behavior and constrains ca
     { version: 63, name: 'ledger_recurring_decisions' },
     { version: 64, name: 'ledger_goals' },
     { version: 65, name: 'ledger_refreshes' },
+    { version: 66, name: 'ledger_mail_reads' },
   ]);
   assert.equal(result.currentVersion, LATEST_SCHEMA_VERSION);
   assert.deepEqual(
@@ -1150,6 +1151,7 @@ test('schema v42 adds the reels candidate everyday_door column and keeps existin
     { version: 63, name: 'ledger_recurring_decisions' },
     { version: 64, name: 'ledger_goals' },
     { version: 65, name: 'ledger_refreshes' },
+    { version: 66, name: 'ledger_mail_reads' },
   ]);
   assert.deepEqual(runDatabaseMigrations(db).applied, []);
   assert.deepEqual(
@@ -1190,6 +1192,7 @@ test('schema v47 preserves existing mail receipts and reserves a draft version o
     { version: 63, name: 'ledger_recurring_decisions' },
     { version: 64, name: 'ledger_goals' },
     { version: 65, name: 'ledger_refreshes' },
+    { version: 66, name: 'ledger_mail_reads' },
   ]);
   assert.equal(db.prepare('SELECT state FROM mail_reply_attempts').get().state, 'sent');
   assert.equal(db.prepare('SELECT state FROM mail_client_action_receipts').get().state, 'confirmed');
@@ -1231,6 +1234,7 @@ test('schema v48 adds an empty smart queue while preserving old receipts and tas
     { version: 63, name: 'ledger_recurring_decisions' },
     { version: 64, name: 'ledger_goals' },
     { version: 65, name: 'ledger_refreshes' },
+    { version: 66, name: 'ledger_mail_reads' },
   ]);
   assert.equal(db.prepare('SELECT state FROM mail_client_compose_receipts WHERE request_id=?').get('prior-compose').state, 'sent');
   assert.deepEqual(db.prepare('SELECT * FROM assistant_tasks').all(), priorTasks);

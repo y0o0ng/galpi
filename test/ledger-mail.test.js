@@ -36,11 +36,16 @@ function raw(source, data = Buffer.from('test'), overrides = {}) {
   ].join('\r\n'));
 }
 
-function fixture(t) {
+function fixture(t, version = 66) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'galpi-inbox-'));
   const db = new Database(path.join(root, 'scratch.db'));
   t.after(() => { db.close(); fs.rmSync(root, { recursive: true, force: true }); });
-  for (const v of [50, 51, 52, 53, 54]) migrations.find(m => m.version === v).up(db);
+  for (const m of migrations.filter(m => m.version >= 50 && m.version <= version)) m.up(db);
+  const reads = [];
+  const mailClientActions = { async run(request, operations, expected) {
+    reads.push({ request, operations, expected });
+    return { results: [{ state: 'confirmed', messageId: operations[0].messageId, accountId: expected }] };
+  } };
   const messages = [];
   let opens = 0;
   function add(source, bytes, time = receivedAt) {
@@ -63,9 +68,9 @@ function fixture(t) {
       return { account, raw: msg.bytes, row: { metadata: msg } };
     },
   };
-  const service = options => createLedgerCollector({ db, mailClient, config, mailStore: { getAccount: () => account },
+  const service = options => createLedgerCollector({ db, mailClient, mailClientActions, config, mailStore: { getAccount: () => account },
     now: () => receivedAt * 1000, onError: source => assert.fail(source), ...options });
-  return { root, db, add, service, mailClient, opens: () => opens };
+  return { root, db, reads, add, service, mailClient, opens: () => opens };
 }
 
 function mapToss(db) {
@@ -79,6 +84,7 @@ test('forged authentication text cannot authorize attachment processing in the a
   await f.service().tick();
   assert.equal(f.opens(), 1);
   assert.equal(history(f.db)[0].reason, 'sender_unverified');
+  assert.equal(f.reads.length, 0);
   assert.equal(f.db.prepare('SELECT count(*) FROM ledger_imports').pluck().get(), 0);
 });
 
@@ -124,6 +130,7 @@ test('encrypted statements, retries, duplicate delivery, single flight and resta
   const worker = f.service(options);
   await Promise.all([worker.tick(), worker.tick()]);
   assert.equal(f.opens(), 3);
+  assert.equal(f.reads.length, 0);
   assert.deepEqual(sources(f.db, '2025-01').map(s => s.source), ['banksalad']);
   assert.equal(require('../lib/ledger/assets').history(f.db)[0].reason, 'missing_finance');
   const failed = history(f.db).find(r => r.status === 'failed');
@@ -134,28 +141,30 @@ test('encrypted statements, retries, duplicate delivery, single flight and resta
   await f.service(options).tick();
   await f.service(options).tick();
   assert.equal(f.opens(), 4);
+  assert.deepEqual(f.reads.map(r => r.operations[0].messageId), [1]);
   assert.equal(sources(f.db, '2025-01').length, 2);
   assert.equal(f.db.prepare('SELECT count(*) FROM ledger_imports').pluck().get(), 2);
   assert.equal(f.db.prepare('SELECT count(*) FROM ledger_mail_history WHERE length(attachment_sha256)=64').pluck().get(), 3);
   assert.equal(JSON.stringify(history(f.db)).includes(keys.toss), false);
 });
 
-test('partial range, member disagreement and transactions outside range are held', () => {
+test('partial ranges are valid, member disagreement and transactions outside range are held', () => {
   const data = { member: '2025-01-01~2025-01-31.xlsx', rows: [] };
   const target = { source: 'banksalad', start: '2025-01-01', end: '2025-01-31' };
   assert.equal(period({ ...data, member: 'other.xlsx' }, target).reason, 'period_conflict');
   assert.equal(period({ ...data, rows: [{ kind: 'transaction', occurred_kst: '2025-02-01' }] }, target).reason, 'outside_period');
-  assert.equal(period({ start: target.start, end: '2025-01-21', rows: [] }, { source: 'toss' }).reason, 'not_single_full_month');
+  assert.equal(period({ start: target.start, end: '2025-01-21', rows: [] }, { source: 'toss' }).reason, undefined);
 });
 
 function synthetic(db, bytes) {
   const id = saveImport(db, { source: 'toss', start: '2025-01-01', end: '2025-01-31',
-    rows: [], account: '000-001', digest: bytes.toString().repeat(64) }).id;
+    rows: [], account: '000-001', digest: bytes.toString().repeat(64) }).id ??
+    db.prepare('SELECT id FROM ledger_imports WHERE xlsx_sha256=?').pluck().get(bytes.toString().repeat(64));
   return { status: 'pending', authenticated: 1, period_source: 'xlsx', import_id: id,
     period_start: '2025-01-01', period_end: '2025-01-31' };
 }
 
-test('later pages and transient errors cannot cause first-arrival selection', async t => {
+test('later pages and transient errors recover independently without replacing the anchor', async t => {
   const f = fixture(t);
   mapToss(f.db);
   f.add('toss', Buffer.from('a'));
@@ -166,10 +175,11 @@ test('later pages and transient errors cannot cause first-arrival selection', as
     return synthetic(db, bytes);
   } });
   await worker.tick();
-  assert.equal(sources(f.db, '2025-01').length, 0);
+  assert.deepEqual(history(f.db).map(r => r.status), ['retry', 'selected']);
+  const first = sources(f.db, '2025-01')[0].import_id;
   await worker.tick();
-  assert.deepEqual(history(f.db).map(r => r.reason), ['multiple_candidates', 'multiple_candidates']);
-  assert.equal(sources(f.db, '2025-01').length, 0);
+  assert.deepEqual(history(f.db).map(r => r.status), ['selected', 'selected']);
+  assert.equal(sources(f.db, '2025-01')[0].import_id, first);
 });
 
 test('unregistered account, incomplete month and reissue never overwrite a selection', async t => {
@@ -178,14 +188,15 @@ test('unregistered account, incomplete month and reissue never overwrite a selec
   const worker = f.service({ processSource: synthetic });
   await worker.tick();
   assert.equal(history(f.db)[0].reason, 'account_unmapped');
+  assert.equal(f.reads.length, 0);
   mapToss(f.db);
   await f.service({ processSource: synthetic, now: () => Date.parse('2025-01-31T14:59:59Z') }).tick();
-  assert.equal(history(f.db)[0].reason, 'month_open');
+  assert.equal(history(f.db)[0].status, 'selected');
   await worker.tick();
   const original = sources(f.db, '2025-01')[0].import_id;
   f.add('toss', Buffer.from('b'));
   await worker.tick();
-  assert.equal(history(f.db)[0].reason, 'existing_source');
+  assert.equal(history(f.db)[0].status, 'selected');
   assert.equal(sources(f.db, '2025-01')[0].import_id, original);
 });
 
@@ -229,7 +240,7 @@ test('signed receiver results bind the sender and full body to the allowed Naver
 });
 
 for (const [status, reason] of [['failed', 'password_or_format'], ['review', 'invalid_period']]) {
-  test('authenticated ' + reason + ' blocks new selections across scans until retry resolves the conflict', async t => {
+  test('authenticated ' + reason + ' stays unread independently of verified exports', async t => {
     const f = fixture(t);
     mapToss(f.db);
     f.add('toss', Buffer.from('a'));
@@ -246,23 +257,22 @@ for (const [status, reason] of [['failed', 'password_or_format'], ['review', 'in
     } };
     const selected = () => sources(f.db, '2025-01').map(s => s.source);
     await f.service(options).tick();
-    assert.deepEqual(selected(), ['banksalad']);
+    assert.deepEqual(selected(), ['banksalad', 'toss']);
     const failed = history(f.db).find(r => r.reason === reason);
     const restart = f.service(options);
     await restart.tick();
-    assert.deepEqual(selected(), ['banksalad']);
+    assert.deepEqual(selected(), ['banksalad', 'toss']);
     assert.equal(f.opens(), 3);
-    assert.equal(history(f.db).find(r => r.client_id === 1).reason, 'unresolved_candidate');
+    assert.deepEqual(f.reads.map(r => r.operations[0].messageId), [1]);
     retry(f.db, failed.id);
     blocked = false;
     await restart.tick();
-    assert.deepEqual(selected(), ['banksalad']);
-    assert.deepEqual(history(f.db).filter(r => r.source === 'toss').map(r => r.reason),
-      ['multiple_candidates', 'multiple_candidates']);
+    assert.deepEqual(selected(), ['banksalad', 'toss']);
+    assert.deepEqual(history(f.db).filter(r => r.source === 'toss').map(r => r.status), ['selected', 'selected']);
   });
 }
 
-test('an interrupted retry keeps the verified blocker even when absent from the next search', async t => {
+test('an interrupted retry never acknowledges a missing source', async t => {
   const f = fixture(t);
   mapToss(f.db);
   f.add('toss', Buffer.from('a'));
@@ -279,9 +289,10 @@ test('an interrupted retry keeps the verified blocker even when absent from the 
   const search = f.mailClient.search;
   f.mailClient.search = async (...args) => ({ ...await search(...args), nextCursor: null });
   await worker.tick();
-  assert.equal(sources(f.db, '2025-01').length, 0);
+  assert.equal(sources(f.db, '2025-01').length, 1);
+  assert.deepEqual(f.reads.map(r => r.operations[0].messageId), [1]);
 
-  // Once the failed delivery resolves to the existing workbook, only one candidate remains.
+  // The recovered delivery resolves to the existing workbook.
   f.mailClient.search = search;
   f.mailClient.openSource = open;
   const candidate = history(f.db).find(r => r.client_id === 1);
@@ -290,6 +301,7 @@ test('an interrupted retry keeps the verified blocker even when absent from the 
     status: 'pending', import_id, authenticated, period_start, period_end, period_source,
   }) }).tick();
   assert.equal(sources(f.db, '2025-01')[0].import_id, candidate.import_id);
+  assert.deepEqual(f.reads.map(r => r.operations[0].messageId), [1, 2]);
 });
 
 test('authenticated asset issues survive duplicate delivery, independent of transaction coverage', {
@@ -301,11 +313,13 @@ test('authenticated asset issues survive duplicate delivery, independent of tran
   const options = { config: { ...config, file: file('keys.json') },
     processSource: (...params) => processSource(...params, async () => true) };
   const assets = require('../lib/ledger/assets');
+  f.db.exec('UPDATE ledger_goal_inputs SET changed_at=0');
   const bytes = raw('banksalad', fs.readFileSync(file('assets.zip')));
   f.add('banksalad', bytes);
   f.add('banksalad', bytes);
   await f.service(options).tick();
   await f.service(options).tick();
+  assert.ok(f.db.prepare('SELECT changed_at FROM ledger_goal_inputs').pluck().get() > 0);
   assert.equal(assets.history(f.db).length, 1);
   const first = assets.latest(f.db);
   assert.equal(first.origin, 'mail');
@@ -318,9 +332,155 @@ test('authenticated asset issues survive duplicate delivery, independent of tran
     file: names.banksalad.replace('01-31', '01-10'),
   }));
   await f.service(options).tick();
-  assert.equal(history(f.db)[0].reason, 'not_single_full_month');
+  assert.equal(history(f.db)[0].reason, 'selection_conflict');
+  assert.deepEqual(f.reads.map(r => r.operations[0].messageId), [1, 2]);
   assert.equal(assets.latest(f.db).issued_kst, '2026-12-22T01:02:04');
   assert.equal(assets.history(f.db).length, 2);
   assert.equal(assets.latest(f.db).import_id, first.import_id);
   assert.equal(sources(f.db, '2025-01').length, 1);
+});
+
+test('only configured exports schedule scans, arrivals during a scan coalesce and stop cancels work', async t => {
+  const f = fixture(t);
+  const searches = [];
+  const message = source => ({ from: { address: senders[source] }, subject: titles[source] });
+  let release;
+  const service = f.service({ mailClient: { async search({ sender }) {
+    searches.push(sender);
+    if (searches.length === 1) await new Promise(resolve => { release = resolve; });
+    return { messages: [], sources: [] };
+  } } });
+  t.after(() => service.stop());
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  service.notify(account, { ...message('toss'), subject: '일반 안내' });
+  service.notify({ ...account, id: 99 }, message('banksalad'));
+  service.notify(account, { ...message('banksalad'), from: { address: 'fake@example.org' } });
+  await turn();
+  assert.deepEqual(searches, []);
+  service.notify(account, message('toss'));
+  assert.equal(searches.length, 0);
+  await turn();
+  assert.equal(searches.length, 1);
+  const running = service.tick();
+  service.notify(account, message('banksalad'));
+  service.notify(account, message('banksalad'));
+  release();
+  await running;
+  assert.deepEqual(searches, [...Object.values(senders), ...Object.values(senders)]);
+  service.notify(account, message('banksalad'));
+  service.stop();
+  await turn();
+  assert.equal(searches.length, 4);
+});
+
+test('annual reissues retain suspected changes and acknowledge only committed messages', async t => {
+  const f = fixture(t);
+  mapToss(f.db);
+  const period_start = '2025-04-15', period_end = '2026-04-14';
+  const options = { processSource(db, raw) {
+    const digest = raw.toString().repeat(64);
+    const amounts = raw.toString() === 'a' ? [-500] : [-600, -700];
+    const rows = amounts.map((amount, i) => ({ sheet: '가상', number: i+1, kind: 'transaction',
+      raw: '[]', description: '가상점', transaction_type: '체크카드결제', balance: 0, amount, occurred_kst: i ? '2026-04-14T10:00:00' : '2025-07-11T12:00:00' }));
+    const saved = saveImport(db, { source: 'toss', account: '000-001', start: period_start, end: period_end, rows, digest });
+    const import_id = saved.id ?? db.prepare('SELECT id FROM ledger_imports WHERE xlsx_sha256=?').pluck().get(digest);
+    return { authenticated: 1, status: 'pending', period_start, period_end, period_source: 'xlsx', import_id };
+  } };
+  f.add('toss', Buffer.from('a'));
+  f.db.exec("CREATE TRIGGER abort_refresh BEFORE INSERT ON ledger_refreshes BEGIN SELECT RAISE(ABORT,'failed'); END");
+  await f.service(options).tick();
+  assert.equal(f.reads.length, 0);
+  assert.equal(sources(f.db, '2025-04').length, 0);
+  f.db.exec('DROP TRIGGER abort_refresh');
+  await f.service(options).tick();
+  f.db.exec('UPDATE ledger_goal_inputs SET changed_at=0');
+  f.add('toss', Buffer.from('b'));
+  f.add('toss', Buffer.from('b'));
+  await f.service(options).tick();
+  assert.deepEqual(history(f.db).map(r => r.status), ['duplicate', 'selected', 'selected']);
+  assert.equal(f.db.prepare('SELECT count(*) FROM ledger_refreshes').pluck().get(), 26);
+  const result = require('../lib/ledger/refresh').diagnostics(f.db, history(f.db)[0].import_id);
+  assert.ok(f.db.prepare('SELECT changed_at FROM ledger_goal_inputs').pluck().get() > 0);
+  assert.equal(result.counts.held, 1);
+  assert.equal(result.counts.added, 1);
+  assert.deepEqual(f.reads.map(r => [r.expected, r.operations]), [1, 2, 3].map(messageId =>
+    [7, [{ messageId, origin: 'auto', action: 'set_read', value: true }]]));
+  assert.equal(f.db.pragma('integrity_check', { simple: true }), 'ok');
+  assert.deepEqual(f.db.pragma('foreign_key_check'), []);
+});
+
+test('read failure retries without reimport, manual unread and pre-upgrade history stay protected', async t => {
+  const f = fixture(t, 65);
+  mapToss(f.db);
+  f.add('toss', Buffer.from('a'));
+  f.add('toss', Buffer.from('b'));
+  f.db.prepare(`INSERT INTO ledger_mail_history(account_id,client_id,received_at,source,status,authenticated)
+    VALUES(7,1,?,'toss','selected',1)`).run(receivedAt);
+  migrations.find(m => m.version === 66).up(f.db);
+  const ids = [];
+  const options = { processSource: synthetic, mailClientActions: { async run(id, [op], accountId) {
+    ids.push(id);
+    assert.equal(op.messageId, 2);
+    return { results: [{ accountId, messageId: 2, state: ids.length === 1 ? 'failed' : 'confirmed',
+      code: 'MAIL_CLIENT_MANUAL_UNREAD_PRESERVED' }] };
+  } } };
+  await f.service(options).tick();
+  assert.equal(history(f.db)[0].read_state, 'pending');
+  assert.equal(history(f.db)[0].status, 'selected');
+  await f.service(options).tick();
+  await f.service(options).tick();
+  assert.deepEqual(history(f.db).map(r => r.read_state), ['preserved', null]);
+  assert.equal(new Set(ids).size, 2);
+  assert.equal(f.opens(), 1);
+});
+
+test('stop before processing leaves a retryable delivery and restart with writes disabled cannot backfill reads', async t => {
+  const f = fixture(t);
+  mapToss(f.db);
+  f.add('toss', Buffer.from('a'));
+  const worker = f.service({ processSource: synthetic, mailClientActions: null, mailClient: {
+    ...f.mailClient, async openSource(...args) { worker.stop(); return f.mailClient.openSource(...args); },
+  } });
+  await worker.tick();
+  assert.equal(history(f.db)[0].status, 'retry');
+  await f.service({ processSource: synthetic, mailClientActions: null }).tick();
+  await f.service({ processSource: synthetic }).tick();
+  assert.equal(history(f.db)[0].status, 'selected');
+  assert.equal(history(f.db)[0].read_state, 'blocked');
+  assert.equal(f.reads.length, 0);
+});
+
+test('a read receipt survives interruption after dispatch and before history acknowledgement', async t => {
+  const f = fixture(t);
+  mapToss(f.db);
+  f.add('toss', Buffer.from('a'));
+  const requests = [];
+  const options = { processSource: synthetic, mailClientActions: { async run(id) {
+    requests.push(id);
+    if (requests.length === 1) service.stop();
+    return { results: [{ messageId: 1, accountId: 7, state: 'confirmed' }] };
+  } } };
+  const service = f.service(options);
+  await service.tick();
+  assert.equal(history(f.db)[0].read_state, 'pending');
+  await f.service(options).tick();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0], requests[1]);
+  assert.equal(f.opens(), 1);
+  assert.equal(history(f.db)[0].read_state, 'confirmed');
+});
+
+test('a valid partial Banksalad export is applied and acknowledged on its own', {
+  skip: python.status === 0 ? false : 'install lib/ledger/requirements.txt',
+}, async t => {
+  const f = fixture(t);
+  assert.equal(spawnSync('python3', [path.join(__dirname, 'ledger-fixtures.py'), f.root]).status, 0);
+  f.add('banksalad', raw('banksalad', fs.readFileSync(path.join(f.root, 'partial.zip')), {
+    file: names.banksalad.replace('01-31', '01-10'),
+  }));
+  await f.service({ config: { ...config, file: path.join(f.root, 'keys.json') },
+    processSource: (...params) => processSource(...params, async () => true) }).tick();
+  assert.equal(history(f.db)[0].read_state, 'confirmed');
+  assert.equal(sources(f.db, '2025-01')[0].partial, true);
+  assert.deepEqual(f.reads.map(r => r.operations[0].messageId), [1]);
 });

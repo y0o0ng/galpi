@@ -997,10 +997,6 @@ const ledgerMail = (() => {
     return null;
   }
 })();
-const ledgerCollector = LEDGER_MAIL_ENABLED && mailClient && ledgerMail
-  ? require('./lib/ledger/mail/collector').createLedgerCollector({
-    db, mailClient, mailStore, config: ledgerMail, onError: () => console.warn('LEDGER_MAIL_SCAN_FAILED'),
-  }) : null;
 const mailClientActions = MAIL_CLIENT_WRITE_ENABLED ? (() => {
   const writer = createImapMailWriter(mailImapOptions);
   const gmail = createGmailMailWriter({ tokenSource: gmailModifyTokens });
@@ -1009,6 +1005,10 @@ const mailClientActions = MAIL_CLIENT_WRITE_ENABLED ? (() => {
     onConfirmed: () => mailClient.invalidateCursors(),
   });
 })() : null;
+const ledgerCollector = LEDGER_MAIL_ENABLED && mailClient && ledgerMail
+  ? require('./lib/ledger/mail/collector').createLedgerCollector({
+    db, mailClient, mailClientActions, mailStore, config: ledgerMail, onError: () => console.warn('LEDGER_MAIL_SCAN_FAILED'),
+  }) : null;
 const mailClientCompose = MAIL_CLIENT_ENABLED ? createMailClientCompose({
   db, agentStore: mailStore, mailClient,
   gmail: createGmailCompose({ tokenSource: gmailModifyTokens, sendTokenSource: mailAccountAuth.gmailTokens('reply', 'modify') }),
@@ -1293,6 +1293,7 @@ const newsAnalyzer = NEWS_AGENT_ENABLED && HAS_GPT
   : null;
 const mailAgent = MAIL_AGENT_ENABLED
   ? createMailAgent({
+    ledgerCollector,
     store: mailStore,
     providers: mailProviders,
     analyzer: mailAnalyzer,

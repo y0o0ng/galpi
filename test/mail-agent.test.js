@@ -56,7 +56,7 @@ function imapMessage(uid, overrides = {}) {
   };
 }
 
-function setup({ now = 1000, naverResults = [], gmailResults = [], analyzer = null, pushService = null } = {}) {
+function setup({ now = 1000, naverResults = [], gmailResults = [], ledgerCollector, analyzer = null, pushService = null } = {}) {
   const db = createDatabase();
   const clock = { value: now };
   const store = createMailStore(db, { now: () => clock.value });
@@ -86,6 +86,7 @@ function setup({ now = 1000, naverResults = [], gmailResults = [], analyzer = nu
   };
 
   const agent = createMailAgent({
+    ledgerCollector,
     store,
     providers,
     analyzer,
@@ -445,4 +446,24 @@ test('due snooze wakes in the same tick and re-notifies once', async () => {
   assert.deepEqual(enqueued, [{ targetKind: 'message', targetId: messageId, notifySeq: 2 }]);
   assert.equal(db.prepare('SELECT state FROM mail_attention WHERE id = ?').get(attentionId).state, 'open');
   db.close();
+});
+
+test('only newly inserted Naver deliveries after the baseline notify the collector without waiting', async t => {
+  const seen = [];
+  const fresh = imapMessage(2);
+  const { db, store, agent } = setup({
+    ledgerCollector: { notify(account, message) {
+      seen.push([account.id, message.imapUid]);
+      return new Promise(() => {});
+    } },
+    naverResults: [
+      { cursorCapturedAt: fresh.receivedAt - 1, messages: [imapMessage(1), fresh], highestUid: 2 },
+      { messages: [fresh, imapMessage(3)], highestUid: 3 },
+    ],
+  });
+  t.after(() => db.close());
+  const account = store.registerAccount({ provider: 'naver', address: 'fake@naver.com' });
+  await agent.syncAccount(account, 1000);
+  await agent.syncAccount(account, 1400);
+  assert.deepEqual(seen, [[account.id, 2], [account.id, 3]]);
 });

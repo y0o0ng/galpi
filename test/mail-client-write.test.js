@@ -467,3 +467,17 @@ test('a first-page read already in flight is retried after a write instead of re
   assert.equal(cached.length, 1);
   assert.equal(JSON.parse(cached[0].json).rows[0].metadata.labelIds.includes('INBOX'), false);
 });
+
+test('ledger automatic reads require the bound Naver account and honor manual unread across restart', async t => {
+  const f = fixture(t);
+  const id = await f.locate('naver');
+  const ops = [{ messageId: id, action: 'set_read', value: true, origin: 'auto' }];
+  await assert.rejects(f.service.run('wrong-account', ops, f.account.works), { code: 'MAIL_CLIENT_WRITE_ACCOUNT_CONFLICT' });
+  assert.equal((await f.service.run('ledger-read', ops, f.account.naver)).success, true);
+  assert.equal((await f.reader.detail(id)).read, true);
+  await f.single('explicit-unread', id, 'set_read', { value: false });
+  const preserved = await f.restart().run('ledger-retry', ops, f.account.naver);
+  assert.equal(preserved.results[0].code, 'MAIL_CLIENT_MANUAL_UNREAD_PRESERVED');
+  assert.equal((await f.reader.detail(id)).read, false);
+  assert.equal(f.imap.naver.calls.filter(call => call.op === 'UID STORE').length, 2);
+});

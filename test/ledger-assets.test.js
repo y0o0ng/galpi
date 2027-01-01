@@ -53,6 +53,7 @@ test('v53 imports stay intact, issuance is explicit and balance sheet amounts ar
     { version: 63, name: 'ledger_recurring_decisions' },
     { version: 64, name: 'ledger_goals' },
     { version: 65, name: 'ledger_refreshes' },
+    { version: 66, name: 'ledger_mail_reads' },
   ]);
   assert.equal(history(db)[0].reason, 'missing_issued_at');
   assert.equal(extract(db, id).reason, 'missing_issued_at');

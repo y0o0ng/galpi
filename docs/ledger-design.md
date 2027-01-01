@@ -180,7 +180,7 @@ node --test --test-isolation=none test/ledger-phase3.test.js test/ledger-phase2.
 
 ## Phase 4 — 네이버 발급 메일 자동 수집 (v53)
 
-기준 커밋은 `873266cf9a6a5064e63dd0c3046543ec25df86cb`다. 실행 중인 서버의 Mail Workspace 읽기 클라이언트만 사용한다. 전송·수정 권한이나 별도 로그인, AI 분석이 필요하지 않다. 기본값은 꺼짐이다. 수동 가져오기와 Phase 2·3의 정본 교체, 대조, 분류 계약은 유지한다.
+기준 커밋은 `873266cf9a6a5064e63dd0c3046543ec25df86cb`다. 수집은 기존 Mail Workspace 읽기 클라이언트를 사용한다. 별도 로그인과 AI 분석은 필요 없다. Phase 7-4B의 자동 읽음에는 기존 쓰기 권한이 필요하다. 기본값은 꺼짐이다. 수동 가져오기와 Phase 2·3의 정본 교체, 대조, 분류 계약은 유지한다.
 
 ### 설정과 기동
 
@@ -201,11 +201,11 @@ node --test --test-isolation=none test/ledger-phase3.test.js test/ledger-phase2.
 
 ### 원문 식별과 수신 측 인증
 
-- 계정 ID 하나만 지정해 `mailClient.search`로 발신자별 검색 페이지를 모두 읽는다. 내부 수신 시각 기준 시작일을 한 번 더 검사한다. 검색 결과는 후보일 뿐이며 `openSource(id, accountId)`가 기존 IMAP 위치와 원본 검증을 통과한 뒤 원문을 다시 파싱한다. IMAP EXAMINE·PEEK를 사용하고 읽음 처리·이동·삭제를 하지 않는다.
+- 계정 ID 하나만 지정해 `mailClient.search`로 발신자별 검색 페이지를 모두 읽는다. 내부 수신 시각 기준 시작일을 한 번 더 검사한다. 검색 결과는 후보일 뿐이며 `openSource(id, accountId)`가 기존 IMAP 위치와 원본 검증을 통과한 뒤 원문을 다시 파싱한다. 원문 조회는 IMAP EXAMINE·PEEK로 수행한다. 반영 후의 개별 읽음은 Phase 7-4B 절을 따른다.
 - 토스는 `no.reply@mail.tossbank.com`, 제목 `[토스뱅크] 요청하신 거래내역 엑셀파일을 보내드립니다.`, 첨부 `토스뱅크_거래내역.xlsx`다.
 - 뱅크샐러드는 `export-noreply@banksalad.com`, 제목 `사용자명님의 뱅크샐러드 엑셀 내보내기 데이터 (YYYY-MM-DD HH:mm:ss)`, 첨부 `사용자명님_YYYY-MM-DD~YYYY-MM-DD.zip`다. 두 위치의 이름은 설정과 같아야 한다. 원문 From·Subject·Message-ID가 각각 하나이고 인라인을 제외한 첨부가 하나인 경우만 처리한다.
 - 2026-12-21의 두 실제 샘플에서 네이버의 단일 ARC 체인과 mx.naver.com의 수신 판정을 확인했다. mailauth의 ARC 전용 검증으로 본문과 서명, 봉인을 검증한다. 봉인과 메시지 서명은 모두 naver.com, arc-20180730, rsa-sha256이어야 한다. From·Subject·Message-ID 서명과 전체 본문 보호를 요구한다. 서명된 ARC-Authentication-Results에서 해당 발신 도메인의 DMARC pass와 DKIM pass(header.i)를 모두 확인한다. 임의 Authentication-Results 문자열은 인정하지 않는다. DNS 조회는 `arc-20180730._domainkey.naver.com` TXT로 제한한다. 키 교체·다중 체인 등 미확인 형식은 자동 승인하지 않는다.
-- 기존 메일 에이전트와 Workspace의 분류·일정 추출은 해당 발급 메일을 모델 호출 전에 제외한다. 수집이 꺼져 있어도 적용한다. 설정이 없으면 네이버 발급 형식 및 제목·첨부 이름의 일치를 사용한다. 일반 안내 메일은 기존 정책을 유지한다. 인증이 불확실해도 해당 발급 메일은 AI로 보내지 않는다.
+- 기존 메일 에이전트와 Workspace의 분류·일정 추출은 해당 발급 메일을 모델 호출 전에 제외한다. 수집이 꺼져 있어도 적용한다. 수집 계정과 첨부 검증 여부에 관계없이 네이버 발급 발신자와 제목 형식으로 분석에서 제외한다. 일반 안내 메일은 기존 정책을 유지한다. 인증이 불확실해도 해당 발급 메일은 AI로 보내지 않는다.
 
 ### 저장·기간·선택
 
@@ -213,11 +213,7 @@ node --test --test-isolation=none test/ledger-phase3.test.js test/ledger-phase2.
 
 토스는 XLSX 내부 기간(xlsx)을 쓴다. 뱅크샐러드는 ZIP의 날짜와 내부의 단일 암호화된 `YYYY-MM-DD~YYYY-MM-DD.xlsx` 이름을 비교한다(zip_and_member). 시트에 명시된 기간도 일치해야 한다. 수신일·제목·거래 시각으로 기간을 추정하지 않는다. 거래가 한 행이라도 기간 밖이면 자동 선택하지 않는다. 파싱 가능한 자료는 가져온 뒤 보류한다. 인증 실패 또는 필수 메타데이터 파싱 실패 시 원본은 메일에 남기고 불완전한 거래를 저장하지 않는다.
 
-검색이 완결되고 일시 오류가 없는 출처부터 독립적으로 등록한다. KST 기준 이미 끝난 달의 1일부터 말일까지인 단일 월만 허용한다. 토스는 등록된 발급 계좌별, 뱅크샐러드는 출처별로 후보를 묶는다. 서로 다른 가져오기가 둘 이상이면 전부 보류한다. 같은 XLSX의 중복 수신은 후보 하나로 본다. 기존 정본이 없는 경우에만 트랜잭션 안에서 selectMonth를 호출한다. 자동 교체·삭제는 없다.
-
-발신자가 인증됐지만 복호화·파싱에 실패해 가져오기 ID가 없는 자료는 어느 계좌·월과 충돌하는지 확정할 수 없다. 같은 네이버 계정과 같은 출처에서 신규 정본으로 선택할 단일 후보는 `review / unresolved_candidate`로 보류한다. 기존 정본과 다른 출처에는 영향을 주지 않는다. 인증되지 않은 메일이나 이미 파싱된 부분 월 자료는 이 보류를 만들지 않는다.
-
-정본 선택 트랜잭션에서 매번 처리 이력을 확인한다. 인증된 미저장 자료의 failed, retry, 기간 해석 실패(review / invalid_period)가 남아 있으면 다음 수집 주기와 재시작 후에도 보류한다. 재시도 중 원문 조회가 일시 실패해도 이전 인증 기록은 유지한다. 원인 자료에 mail-retry를 실행해 정상 처리되면 후보 전체를 다시 비교한다. 동일 XLSX는 하나로 보고 서로 다른 후보가 여럿이면 multiple_candidates로 유지한다.
+Phase 7-4B부터 검증된 파일별로 Phase 7-4A 증분 갱신을 실행한다. 이전의 완료 월 단일 후보 선택은 실행하지 않는다. 한 파일의 실패는 다른 검증된 파일의 반영을 막지 않는다.
 
 ### 확인과 재시도
 
@@ -229,8 +225,8 @@ npm run ledger -- sources 2026-11
 ```
 
 - mail-status는 출처별 마지막 검색 시각과 검색 실패(account_unavailable, scan_incomplete)를 보여준다. 검색 성공은 발급 파일 도착을 뜻하지 않는다. 아직 검색하지 않은 출처에는 행이 없다.
-- mail-history에서 selected는 신규 정본, duplicate는 동일 자료, pending은 후보 비교 대기, excluded는 원문 불일치다. retry는 다음 주기에 다시 원문을 확인한다. failed의 password_or_format은 외부 설정 또는 파일 확인이 필요하다.
-- review 사유는 sender_unverified(인증), invalid_period·period_conflict·outside_period(기간), not_single_full_month(부분·복수 월), month_open(진행 중), account_unmapped(미등록), existing_source(재발급), multiple_candidates·selection_conflict(충돌)다. 미등록과 진행 중인 달은 이후 주기에 다시 평가한다. 여러 후보 또는 재발급 자료는 compare 후 직접 select 또는 replace로 결정한다.
+- mail-history에서 selected는 증분 반영 완료, duplicate는 이미 처리한 동일 파일, excluded는 원문 불일치다. retry는 다음 검색에서 원문을 다시 확인한다. failed의 password_or_format은 외부 설정 또는 파일 확인이 필요하다.
+- review 사유는 sender_unverified(인증), invalid_period·period_conflict·outside_period(기간), account_unmapped(토스 발급 계좌 미등록), selection_conflict(기존 기간·계좌 범위와 충돌 등)다. 새로 수집한 미등록 자료는 매핑 후 재검증한다. 이전 버전의 보류 내역은 일괄 승인하지 않는다.
 - mail-retry의 숫자는 이력 ID다. failed·review·retry를 다음 수집 주기에 다시 검증하도록 요청한다. 원문이 검색 범위에 남아 있어야 한다. 재시도로 발신자 인증이나 정본 보호를 우회할 수 없다.
 
 ### 검증 범위
@@ -1430,9 +1426,7 @@ node scripts/ledger.js refresh-report 42
   반환한다. 이전 결과를 다시 더하지 않는다. 다른 ID의 재발급본은 매번 대조한다.
   추가 행이 없고 기존 한 파일이 해당 월의 발급 범위를 이미 덮으면 contributes=0으로
   진단만 남긴다. 이 경우 유효 거래 조회와 목표 입력 변경 시각을 그대로 유지한다.
-- 메일 수집의 기존 단일 완료 월 자동 선택 조건은 그대로다. 이 단계에서 새 메일
-  트리거나 자동 읽음 처리를 추가하지 않는다. 발급 시점별 자산 스냅샷과 발급 이력은
-  거래 증분 적용과 독립적이다.
+- Phase 7-4B부터 이 갱신 경로를 메일 수집에도 사용한다. 발급 시점별 자산 스냅샷과 발급 이력은 거래 증분 적용과 독립적이다.
 
 ### 유효 거래와 변경 의심 판정
 
@@ -1526,3 +1520,29 @@ savings_basis의 minimum, net_worth, managed_assets는 각각 A, B, C다. assets
   금액은 채우지 않는다. 수동 월액은 자산 확인 여부와 독립적이다.
 - cutoff까지 보이는 이벤트만 사용한다. 이후 자산 변화는 현재 관측과 달성 이력에만
   반영하며 같은 관측을 반복 저장하지 않는다. 조회 명령은 계속 읽기 전용이다.
+
+## Phase 7-4B — 발급 메일 수신과 자동 증분 갱신 (v66)
+
+- 기존 수집 설정에 더해 MAIL_AGENT_ENABLED=true이면 네이버 동기화에서 새로 저장한
+  비기준선 메일 중 등록 계정·발신자·제목 조건에 맞는 경우에만 수집을 예약한다.
+  에이전트는 원문을 열거나 수집 완료를 기다리지 않는다. 서버 기동과 15분 주기 검색은
+  별도로 유지한다. 실행 중 여러 알림은 다음 검색 한 번으로 합치고 종료 시 예약을 해제한다.
+- 수집기는 출처별 전체 검색과 원문 인증을 거친다. 워커에서 복호화·파싱·원본 저장 후
+  검증한 발급 범위로 refresh를 실행한다. 부분 월·진행 중인 달·연간 자료도 동일하다.
+  동일 파일은 기존 반영 결과와 기간을 확인한다. 변경 의심 행은 refresh 진단에 남기며
+  파일 성공을 취소하지 않는다. 직접 선택·교체한 정본은 자동 교체하지 않는다.
+- 뱅크샐러드 자산은 인증한 발급 시각별로 추출한다. 거래와 자산의 성공 여부는 독립적이다.
+  자산 파싱 실패나 발급 시각 충돌이 있으면 거래가 반영돼도 자동 읽음을 차단한다.
+  증분 기여 행과 자산 변경은 기존 ledger_goal_inputs 트리거를 거쳐 목표 관측에 반영된다.
+- MAIL_CLIENT_WRITE_ENABLED=true일 때만 자동 읽음을 예약한다. v66에서 ledger_mail_history에
+  read_state와 read_request를 추가한다. 이전 이력은 NULL로 두며 자동 읽음으로 전환하지 않는다.
+  쓰기가 꺼진 상태에서 처음 발견한 메일은 blocked로 유지한다. eligible은 검증 대상이며
+  인증·기간·계좌·저장 오류가 있는 파일에는 읽음 요청을 발행하지 않는다.
+- 증분 반영과 pending 요청 저장은 한 트랜잭션이다. 중단 시 저장된 원본은 기존 해시로
+  재사용한다. 읽음은 별도로 해당 계정의 단일 클라이언트 메시지에만 set_read=true,
+  origin=auto로 실행한다. 계정과 원본 위치를 재검증하고 기존 목록 캐시 무효화 경로를 쓴다.
+  스레드 단위 작업, 이동, 삭제는 하지 않는다.
+- mail-history의 read_state가 confirmed면 완료, preserved면 사용자 읽지 않음 보호로 종료한다.
+  요청 도중 중단되면 같은 요청 ID로 기존 영수증을 확인한다. 실패 또는 미확정 결과에는
+  새 요청 ID를 저장해 다음 검색 주기에 다시 시도한다. 읽음 재시도는 첨부를 다시 가져와
+  파싱하거나 거래를 재반영하지 않는다. 요청 ID와 금융 원문은 출력하지 않는다.
