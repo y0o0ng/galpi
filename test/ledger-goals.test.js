@@ -461,3 +461,20 @@ test('independent automatic and explicit writers share one monthly checkpoint', 
     assert.equal(events[1].data.plan.recommended_amount, 450);
   } finally { result.close(); }
 });
+
+test('automatic checkpoints respect a reserved close despite a later pre-close revision', t => {
+  const { db, write, record } = fixture(t);
+  record('2032-01-01', 100);
+  write('set', base);
+  write('close', { goal_id: 1, month: '2032-03' }, now + 1);
+  write('set', { goal_id: 1, month: '2032-02', target_amount: 1200 }, now + 2);
+  write('set', { ...base, name: '계속 진행' }, now + 3);
+
+  for (const month of ['2032-02', '2032-03', '2032-04']) {
+    const at = time(month + '-01T00:00:00');
+    assert.equal(checkpoints.run(db, at), 0);
+    const events = goals.history(db, { now: at }).filter(e => e.action === 'checkpoint' && e.month === month);
+    assert.deepEqual(events.map(e => e.goal_id), month === '2032-02' ? [1, 2] : [2]);
+    if (month === '2032-02') assert.equal(events[0].data.plan.recommended_amount, 550);
+  }
+});
