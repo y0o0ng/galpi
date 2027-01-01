@@ -36,7 +36,7 @@ function raw(source, data = Buffer.from('test'), overrides = {}) {
   ].join('\r\n'));
 }
 
-function fixture(t, version = 66) {
+function fixture(t, version = 67) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'galpi-inbox-'));
   const db = new Database(path.join(root, 'scratch.db'));
   t.after(() => { db.close(); fs.rmSync(root, { recursive: true, force: true }); });
@@ -416,7 +416,7 @@ test('read failure retries without reimport, manual unread and pre-upgrade histo
   f.add('toss', Buffer.from('b'));
   f.db.prepare(`INSERT INTO ledger_mail_history(account_id,client_id,received_at,source,status,authenticated)
     VALUES(7,1,?,'toss','selected',1)`).run(receivedAt);
-  migrations.find(m => m.version === 66).up(f.db);
+  for (const m of migrations.filter(m => m.version > 65)) m.up(f.db);
   const ids = [];
   const options = { processSource: synthetic, mailClientActions: { async run(id, [op], accountId) {
     ids.push(id);
@@ -483,4 +483,66 @@ test('a valid partial Banksalad export is applied and acknowledged on its own', 
   assert.equal(history(f.db)[0].read_state, 'confirmed');
   assert.equal(sources(f.db, '2025-01')[0].partial, true);
   assert.deepEqual(f.reads.map(r => r.operations[0].messageId), [1]);
+});
+
+test('activation protects unseen history and survives downtime, including the partial first second', async t => {
+  const f = fixture(t);
+  mapToss(f.db);
+  let clock = (receivedAt + 10) * 1000 + 1;
+  const options = { now: () => clock, processSource: synthetic };
+  f.add('toss', Buffer.from('a'));
+  f.add('toss', Buffer.from('b'), receivedAt + 10);
+  const first = f.service(options);
+  await first.tick();
+  assert.deepEqual(history(f.db).map(r => r.status), ['selected', 'selected']);
+  assert.equal(f.reads.length, 0);
+  clock += 2000;
+  f.add('toss', Buffer.from('c'), receivedAt + 11);
+  await first.tick();
+  first.stop();
+  f.add('toss', Buffer.from('d'), receivedAt + 14);
+  f.add('toss', Buffer.from('e'), receivedAt + 5);
+  clock += 60000;
+  const reopened = new Database(f.db.name);
+  t.after(() => reopened.close());
+  await f.service({ ...options, db: reopened }).tick();
+  assert.deepEqual(f.reads.map(r => r.operations[0].messageId), [3, 4]);
+  assert.deepEqual(history(reopened).map(r => r.read_state), ['blocked', 'confirmed', 'confirmed', 'blocked', 'blocked']);
+});
+
+test('future and non-integer receipt times never authorize a read', async t => {
+  const f = fixture(t);
+  mapToss(f.db);
+  f.add('toss', Buffer.from('a'), receivedAt + 100);
+  f.add('toss', Buffer.from('b'), receivedAt + 0.5);
+  f.add('toss', Buffer.from('c'), String(receivedAt));
+  await f.service({ processSource: synthetic }).tick();
+  assert.equal(f.reads.length, 0);
+  await f.service({ processSource: synthetic, now: () => (receivedAt + 200) * 1000 }).tick();
+  assert.equal(f.reads.length, 0);
+});
+
+test('v66 pending and eligible deliveries cannot bypass first activation, terminal states survive', async t => {
+  const f = fixture(t, 66);
+  const states = [null, 'blocked', 'preserved', 'confirmed', 'pending', 'eligible'];
+  const insert = f.db.prepare(`INSERT INTO ledger_mail_history
+    (account_id,client_id,received_at,source,status,authenticated,read_state,read_request)
+    VALUES(7,?,?,'toss','selected',1,?,?)`);
+  states.forEach((state, i) => insert.run(i+1, receivedAt, state, state === 'pending' ? 'old-request' : null));
+  migrations.find(m => m.version === 67).up(f.db);
+  await f.service({ now: () => receivedAt * 1000 + 1 }).tick();
+  assert.equal(f.reads.length, 0);
+  assert.deepEqual(history(f.db).reverse().map(r => r.read_state),
+    [null, 'blocked', 'preserved', 'confirmed', 'blocked', 'blocked']);
+});
+
+test('disabled writes do not start the activation clock', async t => {
+  const f = fixture(t);
+  mapToss(f.db);
+  await f.service({ mailClientActions: null }).tick();
+  f.add('toss', Buffer.from('a'), receivedAt + 1);
+  await f.service({ processSource: synthetic, now: () => (receivedAt + 2) * 1000 }).tick();
+  assert.equal(history(f.db)[0].status, 'selected');
+  assert.equal(history(f.db)[0].read_state, 'blocked');
+  assert.equal(f.reads.length, 0);
 });

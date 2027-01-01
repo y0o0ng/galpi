@@ -385,6 +385,7 @@ test('schema v25 preserves historical shortcut replay behavior and constrains ca
     { version: 64, name: 'ledger_goals' },
     { version: 65, name: 'ledger_refreshes' },
     { version: 66, name: 'ledger_mail_reads' },
+    { version: 67, name: 'ledger_mail_read_activation' },
   ]);
   assert.equal(result.currentVersion, LATEST_SCHEMA_VERSION);
   assert.deepEqual(
@@ -404,7 +405,7 @@ test('schema v25 preserves historical shortcut replay behavior and constrains ca
     db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN (
       'ledger_imports', 'ledger_source_rows',
       'ledger_accounts', 'ledger_account_aliases', 'ledger_month_sources',
-      'ledger_mail_history', 'ledger_mail_scans',
+      'ledger_mail_history', 'ledger_mail_scans', 'ledger_mail_read_activation',
       'ledger_asset_snapshots', 'ledger_asset_issues',
       'ledger_managed_assets', 'ledger_asset_records', 'ledger_asset_rules',
       'ledger_snapshot_links', 'ledger_snapshot_absences', 'ledger_decisions',
@@ -1152,6 +1153,7 @@ test('schema v42 adds the reels candidate everyday_door column and keeps existin
     { version: 64, name: 'ledger_goals' },
     { version: 65, name: 'ledger_refreshes' },
     { version: 66, name: 'ledger_mail_reads' },
+    { version: 67, name: 'ledger_mail_read_activation' },
   ]);
   assert.deepEqual(runDatabaseMigrations(db).applied, []);
   assert.deepEqual(
@@ -1193,6 +1195,7 @@ test('schema v47 preserves existing mail receipts and reserves a draft version o
     { version: 64, name: 'ledger_goals' },
     { version: 65, name: 'ledger_refreshes' },
     { version: 66, name: 'ledger_mail_reads' },
+    { version: 67, name: 'ledger_mail_read_activation' },
   ]);
   assert.equal(db.prepare('SELECT state FROM mail_reply_attempts').get().state, 'sent');
   assert.equal(db.prepare('SELECT state FROM mail_client_action_receipts').get().state, 'confirmed');
@@ -1235,6 +1238,7 @@ test('schema v48 adds an empty smart queue while preserving old receipts and tas
     { version: 64, name: 'ledger_goals' },
     { version: 65, name: 'ledger_refreshes' },
     { version: 66, name: 'ledger_mail_reads' },
+    { version: 67, name: 'ledger_mail_read_activation' },
   ]);
   assert.equal(db.prepare('SELECT state FROM mail_client_compose_receipts WHERE request_id=?').get('prior-compose').state, 'sent');
   assert.deepEqual(db.prepare('SELECT * FROM assistant_tasks').all(), priorTasks);
