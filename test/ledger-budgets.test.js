@@ -279,6 +279,7 @@ test('actual tracked payment achieves goal without changing opening plan or doub
     digest: 'a'.repeat(64), rows });
   selectMonth(db, false, month, id);
   const later = { now: Date.parse('2032-02-16T12:00:00+09:00') };
+  assert.equal(require('../lib/ledger/goal-checkpoints').run(db, later.now), 0);
   const g = goals.summary(db, month, later).items[0];
   assert.equal(g.recommended_amount, 0);
   assert.equal(g.plan.recommended_amount, 300);

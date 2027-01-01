@@ -8703,6 +8703,7 @@ try {
   process.exit(1);
 }
 
+let goalCheckpoints;
 const httpServer = app.listen(PORT, HOST, () => {
   console.log('\n✅ 갈피 서버 실행 중');
   console.log(`   로컬:     http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
@@ -8740,6 +8741,7 @@ const httpServer = app.listen(PORT, HOST, () => {
     console.log('   메일:     Provider 동기화 worker 실행 중 (30초 tick, 계정별 5분)');
   }
   mailSmart?.start();
+  goalCheckpoints = require('./lib/ledger/goal-checkpoints').start(db);
   ledgerCollector?.start();
   if (newsCollector) {
     newsCollector.start();
@@ -8826,6 +8828,7 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
     attachmentUploads.stop();
     mailAgent?.stop();
     mailSmart?.stop();
+    goalCheckpoints?.stop();
     ledgerCollector?.stop();
     newsCollector?.stop();
     newsAnalyzer?.stop();

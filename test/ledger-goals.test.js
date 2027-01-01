@@ -352,3 +352,112 @@ test('list and summary cap backdated events at month end or earlier cutoff, hist
   verify({ now: feb + 2, cutoff: '2032-02-01T00:00:00' }, change);
   assert.equal(goals.history(db, { now: feb + 2 }).length, 5);
 });
+
+const checkpoints = require('../lib/ledger/goal-checkpoints');
+
+function worker(db, at) {
+  let task;
+  const service = checkpoints.start(db, {
+    clock: () => at,
+    schedule(fn, delay) { return task = { fn, delay }; },
+    cancel(handle) { assert.equal(handle, task); task = null; }
+  });
+  return { tick(when) { at = when; task.fn(); }, delay: () => task?.delay, stop: service.stop };
+}
+
+test('KST rollover, missed months, restart, future start and closure, timer shutdown', t => {
+  const { db, record, write } = fixture(t);
+  record('2032-01-01', 100);
+  write('set', { ...base, month: '2033-01', deadline: '2033-03' });
+  write('close', { goal_id: 1, month: '2033-04' });
+  const start = time('2033-01-01T00:00:00');
+  const a = worker(db, start-7);
+  assert.equal(a.delay(), 7);
+  assert.equal(goals.history(db, { now: start }).length, 2);
+  a.tick(start);
+  a.tick(time('2033-03-05T12:00:00'));
+  a.stop();
+  assert.equal(a.delay(), undefined);
+  worker(db, time('2033-03-06T12:00:00')).stop();
+  worker(db, time('2033-04-01T00:00:00')).stop();
+  const plans = goals.history(db, { now: time('2033-05-01T00:00:00') }).slice(2);
+  assert.deepEqual(plans.map(e => e.data.plan.basis_at), [start, time('2033-03-01T00:00:00')]);
+  assert.ok(plans[1].recorded_at > plans[1].data.plan.basis_at);
+});
+
+test('unavailable plan recovers once, observes same-ms changes and preserves cutoff and zero', t => {
+  const { db, write, record, read } = fixture(t);
+  write('set', base);
+  write('set', { ...base, mode: 'manual', monthly_amount: 50 });
+  write('set', { ...base, deadline: null });
+  const a = worker(db, now);
+  const at = now+1000;
+  db.prepare('UPDATE ledger_goal_inputs SET changed_at=?').run(at);
+  a.tick(at);
+  record('2032-01-01', 1100);
+  a.tick(at);
+  assert.equal(read(at).plan.recommended_amount, 0);
+  assert.equal(read(at).plan.basis_at, at);
+  assert.equal(goals.summary(db, month, { now: at, cutoff: '2032-01-15T12:00:01' }).items[0].plan.recommended_amount, null);
+  record('2032-01-02', 100);
+  a.tick(at);
+  assert.equal(read(at).achieved, false);
+  assert.deepEqual(read(at).achieved_at, [at]);
+  const items = goals.summary(db, month, { now: at }).items;
+  assert.deepEqual(items.map(i => i.plan.recommended_amount), [0, 50, null]);
+  const before = goals.history(db, { now: at });
+  worker(db, at).stop();
+  write('checkpoint', { goal_id: 1 }, at);
+  assert.deepEqual(goals.history(db, { now: at }), before);
+  a.stop();
+});
+
+test('late startup uses actual basis, isolates failure and retries without input changes', t => {
+  const { db, write, record } = fixture(t);
+  write('set', base);
+  write('set', { ...base, name: '두번째' });
+  record('2032-02-02', 500);
+  const at = time('2032-02-03T12:00:00');
+  db.prepare('UPDATE ledger_goal_inputs SET changed_at=?').run(at-1);
+  db.exec(`CREATE TEMP TRIGGER fail BEFORE INSERT ON ledger_goal_events WHEN new.goal_id=1
+    BEGIN SELECT RAISE(ABORT,'private'); END`);
+  const warn = t.mock.method(console, 'warn', () => {});
+  const a = worker(db, at);
+  assert.deepEqual(warn.mock.calls[0].arguments, ['LEDGER_GOAL_CHECKPOINT_FAILED']);
+  assert.equal(goals.history(db, { now: at }).at(-1).goal_id, 2);
+  db.exec('DROP TRIGGER fail');
+  a.tick(at+1);
+  a.stop();
+  const results = goals.summary(db, '2032-02', { now: at+1 }).items;
+  assert.deepEqual(results.map(i => i.plan.basis_at), [at+1, at]);
+  for (const i of results) {
+    assert.equal(i.plan.recommended_amount, 250);
+    assert.equal(i.plan.basis_reason, 'first_available_observation');
+  }
+});
+
+test('independent automatic and explicit writers share one monthly checkpoint', async t => {
+  const { db, record, write } = fixture(t);
+  record('2032-01-01', 100);
+  write('set', base);
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'goal-workers-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'test.db');
+  fs.writeFileSync(file, db.serialize());
+  const at = time('2032-02-01T00:00:00');
+  const exec = require('node:util').promisify(require('node:child_process').execFile);
+  await Promise.all(['automatic', 'explicit'].map(mode => exec(process.execPath, ['-e', `
+    const db = new (require('better-sqlite3'))(process.argv[1]);
+    const now = Number(process.argv[2]);
+    if (process.argv[3] === 'automatic') process.exitCode = require('./lib/ledger/goal-checkpoints').run(db, now);
+    else require('./lib/ledger/goals').write(db, 'checkpoint', { goal_id: 1 }, { now });
+    db.close();
+  `, file, String(at), mode])));
+  const result = new Database(file, { readonly: true });
+  try {
+    const events = goals.history(result, { now: at });
+    assert.equal(events.length, 2);
+    assert.equal(events[1].data.plan.recommended_amount, 450);
+  } finally { result.close(); }
+});
